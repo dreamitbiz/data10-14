@@ -10,10 +10,25 @@ insert into public.stocktake_sessions (id, code, title, base_at) values ('111111
 insert into public.stocktake_members values ('11111111-1111-1111-1111-111111111111', '00000000-0000-0000-0000-00000000000a', '관리자', 'manager');
 insert into public.stocktake_members values ('11111111-1111-1111-1111-111111111111', '00000000-0000-0000-0000-00000000000c', '담당자C', 'counter');
 insert into public.stocktake_items (session_id, no, wh, sys_qty, price) values ('11111111-1111-1111-1111-111111111111', 'S-001', '부품창고', 100, 1000);
+insert into public.stocktake_warehouses (session_id, wh, wh_name, site, manager_name, counters) values ('11111111-1111-1111-1111-111111111111', 'W10', '가상창고', '사내', '관리자', '{담당자C,담당자D}');
+do $$ begin assert (select tol_mode from public.stocktake_sessions) = 'zero', '허용 기준 기본이 허용 0 이 아님'; end $$;
 -- 담당자 C: 품목을 읽고 기록을 덧붙임
 do $$ begin perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000c', false); end $$;
 do $$ begin assert (select count(*) from public.stocktake_items) = 1, '담당자가 품목을 못 읽음'; end $$;
 insert into public.stocktake_counts (rid, session_id, no, qty, reason, by_name, counted_at) values ('dC-1', '11111111-1111-1111-1111-111111111111', 'S-001', 97, '입출고 누락', '담당자C', now());
+-- 설정에서 바꾼 사유도 들어감(고정 목록 검사 없음), 너무 긴 사유는 거절
+insert into public.stocktake_counts (rid, session_id, no, qty, reason, by_name, counted_at) values ('dC-3', '11111111-1111-1111-1111-111111111111', 'S-001', 98, '보관 위치 다름', '담당자C', now());
+do $$ begin
+  begin
+    insert into public.stocktake_counts (rid, session_id, no, qty, reason, by_name, counted_at) values ('dC-4', '11111111-1111-1111-1111-111111111111', 'S-001', 1, repeat('가', 41), '담당자C', now());
+    raise exception '41자 사유가 들어감';
+  exception when check_violation then null; end;
+end $$;
+-- 실사자는 창고 배정표를 읽기만(고치기 0 줄)
+do $$ declare n int; begin
+  assert (select count(*) from public.stocktake_warehouses) = 1, '실사자가 배정표를 못 읽음';
+  update public.stocktake_warehouses set excluded = true; get diagnostics n = row_count; assert n = 0, '실사자가 배정표를 고침';
+end $$;
 -- 고치기·지우기는 정책이 없어 0 줄
 do $$ declare n int; begin
   update public.stocktake_counts set qty = 100 where rid = 'dC-1'; get diagnostics n = row_count; assert n = 0, '기록을 고칠 수 있음';
