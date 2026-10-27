@@ -341,7 +341,7 @@
     }
     return h('section', { class: 'card' }, h('h2', null, '4. 재고실사 기록서 내보내기 (SharePoint 취합 파일)'),
       unassigned ? h('p', { class: 'alert warn' }, '실사자가 없는 품목 ' + unassigned + '개가 있습니다.') : null,
-      h('p', null, '엑셀 하나에 「지시정보」(지시서 ID · 버전 · 기준 일자·시각 · 사유 구분) · 「' + L.MAIN_SHEET + '」(전체) · 실사자별 시트가 들어갑니다. 열은 ERP 원래 열 뒤에 담당자 · 실사자 · 실물수량 · 차이수량 · 사유 · 특이사항 · 확인자 · 확인시각입니다. 차이수량은 실물수량을 적으면 저절로 계산됩니다(수량 − 실물수량).'),
+      h('p', null, '엑셀 하나에 「지시정보」(지시서 ID · 버전 · 기준 일자·시각 · 사유 구분) · 「' + L.MAIN_SHEET + '」(전체) · 실사자별 시트가 들어갑니다. 열은 ERP 원래 열 뒤에 담당자 · 실사자 · 실물수량 · 차이수량 · 사유 · 특이사항 · 확인자 · 확인시각입니다. 차이수량은 실물수량을 적으면 저절로 계산됩니다(실물수량 − 수량, 모자라면 −).'),
       h('ol', { class: 'steps' },
         h('li', null, '이 파일을 SharePoint 에 올립니다(지금처럼 취합 파일 1개).'),
         h('li', null, '각자 자기 이름 시트에(또는 전체 시트의 자기 줄에) 실물수량을 적고, 차이가 있으면 사유를 적습니다. 휴대폰으로 이 도구에서 적은 사람은 「결과 엑셀 받기」 파일을 보내도 됩니다.'),
@@ -367,7 +367,7 @@
         h('p', { class: 'sign' }, '담당자 ' + (mgr || '________') + ' (인)      실사자 ' + (n || '________') + ' (인)'),
         h('table', { class: 'list' }, h('thead', null, h('tr', null, ['자재코드', '자재내역', '저장위치', 'Location', '수량', '실물수량', '차이수량', '사유', '특이사항'].map(function (x) { return h('th', null, x); }))),
           h('tbody', null, mine.map(function (it) { return h('tr', null, h('td', null, it.code || it.no), h('td', null, it.name), h('td', null, L.whLabel(it)), h('td', null, it.loc), h('td', { class: 'num' }, N(it.sys)), h('td', null, ''), h('td', null, ''), h('td', null, ''), h('td', null, '')); }))),
-        h('p', null, '사유: ' + reasons.join(' / ') + ' · 차이수량 = 수량 − 실물수량'),
+        h('p', null, '사유: ' + reasons.join(' / ') + ' · 차이수량 = 실물수량 − 수량(모자라면 −)'),
         h('p', { class: 'sign' }, '확인 시각 ____ 년 __ 월 __ 일 __ 시 __ 분')));
     });
     document.body.classList.add('printing-order');
@@ -496,7 +496,7 @@
       var v = L.toNum(qty.value);
       if (v == null || isNaN(v)) { diffOut.textContent = '시스템 수량 ' + N(it.sys) + ' ' + (it.unit || ''); diffOut.className = 'diff-out'; reasonWrap.hidden = true; return; }
       var d = L.round(v - it.sys, 6);
-      diffOut.textContent = d === 0 ? '시스템 수량과 같습니다' : '시스템 ' + N(it.sys) + ' → 실물 ' + N(v) + ' · 차이수량 ' + L.fmtSigned(-d) + '(수량 − 실물) · 사유를 골라 주세요';
+      diffOut.textContent = d === 0 ? '시스템 수량과 같습니다' : '시스템 ' + N(it.sys) + ' → 실물 ' + N(v) + ' · 차이수량 ' + L.fmtSigned(d) + '(실물 − 수량) · 사유를 골라 주세요';
       diffOut.className = 'diff-out ' + (d === 0 ? 'ok' : 'bad');
       reasonWrap.hidden = d === 0;
     }
@@ -669,7 +669,7 @@
         tile('증가 / 감소', W(a.plusAmt), '감소 ' + W(Math.abs(a.minusAmt))),
         tile('금액 정확도', pct(a.amtAccuracy), '1 − 절대 차이 ÷ 장부금액')),
       h('section', { class: 'card filters no-print' }, fld('창고', whSel), fld('보기', stSel), fld('찾기', q),
-        h('p', { class: 'note span-all' }, '허용 기준: ' + L.tolText(S0) + '(설정에서 바꿈). 「차이」 = 실물 − 시스템(+ 남음, − 모자람). 기록서 엑셀의 「차이수량」은 견본대로 수량 − 실물입니다.')),
+        h('p', { class: 'note span-all' }, '허용 기준: ' + L.tolText(S0) + '(설정에서 바꿈). 「차이」 = 실물 − 시스템(+ 남음, − 모자람). 기록서 엑셀의 「차이수량」 · 보고서 PPT 도 같은 방향입니다.')),
       table(['자재코드', '창고·Location', '자재명', '시스템', '실물', '차이', '차이 금액', '차이율', '판정', '사유', '특이사항', '확인자·시각', '기록'], rows.slice(0, 300).map(function (r) {
         return { cls: r.conflict ? 'differs' : r.counted ? null : 'small', tdCls: [null, null, null, null, null, r.diff ? 'over' : null, null, null, r.over ? 'over' : null],
           cells: [r.code || r.no, r.wh + ' · ' + r.loc, r.name || r.code, N(r.sys), r.counted ? N(r.cnt) : '-', r.counted ? L.fmtSigned(r.diff) : '-', r.counted ? L.fmtSigned(r.diffAmt, true) : '-',
@@ -739,6 +739,7 @@
         changed ? h('p', { class: 'alert warn no-print' }, 'v' + meta.ver + ' 발행 뒤 기록이 바뀌었습니다(발행 때 ' + meta.records + '건 → 지금 ' + an.records + '건). 새 버전을 발행해 주세요.') : null,
       an.conflicts.length ? h('p', { class: 'alert warn no-print' }, '미해결 충돌 ' + an.conflicts.length + '건이 있습니다(③ 취합).') : null,
       h('section', { class: 'card paper' }, paper),
+      pptCard(an, meta),
       aiCard(an)];
   }
   function reportPaper(an, meta) {
@@ -786,6 +787,77 @@
       '<style>body{font-family:"맑은 고딕",sans-serif;font-size:10.5pt} table{border-collapse:collapse;margin:6px 0} th,td{border:1px solid #999;padding:3px 6px;font-size:9pt} th{background:#eef2f7} h1{font-size:16pt} h2{font-size:12.5pt;margin-top:14pt} h3{font-size:11pt} .pre{white-space:pre-wrap}</style></head><body>' +
       clone.innerHTML + '</body></html>';
     download('재고실사_결과보고_' + db.session.baseAt.slice(0, 10) + '_' + (meta ? 'v' + meta.ver : '초안') + '.doc', new Blob(['﻿' + html], { type: 'application/msword' }));
+  }
+  /* 보고서 PPT — 직전 보고서(pptx)를 올리면 디자인은 그대로 두고 내용만 바꿈(js/pptx-report.js). 없으면 기본 양식 */
+  function pptCard(an, meta) {
+    var P = window.STPptx, Z = window.JSZip;
+    if (!P || !Z) return null;
+    var o = db.pptOpts || (db.pptOpts = {});
+    var cur = ui.ppt; // { name, buf, info } — 올린 파일은 이 화면에만 들고 있음(새로 고침하면 다시 올림)
+    if (!cur && !ui.pptDef) { ui.pptDef = 'loading'; P.inspect(Z, null).then(function (i) { ui.pptDef = i; render(); }, function () { ui.pptDef = null; }); }
+    var info = cur ? cur.info : ui.pptDef && ui.pptDef !== 'loading' ? ui.pptDef : null;
+    var file = h('input', { type: 'file', accept: '.pptx', 'aria-label': '직전 보고서 pptx' });
+    file.addEventListener('change', function () {
+      var f = file.files[0]; file.value = ''; if (!f) return;
+      f.arrayBuffer().then(function (buf) { return P.inspect(Z, buf).then(function (i) { ui.ppt = { name: f.name, buf: buf, info: i }; ui.pptOv = {}; ui.pptLog = null; render(); toast('「' + f.name + '」 구조를 읽었습니다. 아래에서 확인한 뒤 「PPT 만들기」를 눌러 주세요.'); }); })
+        .catch(function (e) { toast('PPT 를 읽지 못했습니다: ' + e.message, true); });
+    });
+    var data = P.reportData(an, db);
+    var ov = ui.pptOv || (ui.pptOv = {});
+    var draft = P.issueTextOf(P.issueDraft(an, info && info.issue ? info.issue.rows : 2));
+    var issues = h('textarea', { rows: 5, class: 'mono', 'aria-label': '3장 이슈 · 개선' }); issues.value = o.issuesText || draft;
+    issues.addEventListener('change', function () { o.issuesText = issues.value; save(); });
+    function sel(label, key, opts, hint) {
+      var s = h('select', null, opts.map(function (x) { var e = h('option', { value: x[0] }, x[1]); if ((o[key] || opts[0][0]) === x[0]) e.selected = true; return e; }));
+      s.addEventListener('change', function () { o[key] = s.value; save(); });
+      return fld(label, s, hint);
+    }
+    var dimOpts = [['auto', '표의 행 이름에 맞춤(자동)'], ['wh', '창고(저장위치명)'], ['site', '창고위치(사내/사외)']]
+      .concat(an.hasDim.mkind ? [['mkind', '자재타입']] : []).concat(an.hasDim.mtype ? [['mtype', '자재유형']] : []);
+    var rpp = h('input', { type: 'number', min: 0, max: 40, step: 1, value: o.rowsPerPage || '', placeholder: info && info.diff ? '자동(' + info.diff.cap + '줄)' : '자동', inputmode: 'numeric' });
+    rpp.addEventListener('change', function () { o.rowsPerPage = Math.max(0, Math.min(40, +rpp.value || 0)); save(); });
+    var memo = h('input', { type: 'checkbox' }); memo.checked = o.removeMemos !== false;
+    memo.addEventListener('change', function () { o.removeMemos = memo.checked; save(); });
+    var ovRows = info && info.overview ? info.overview.rows.map(function (x) {
+      var k = x.r + ',' + x.c;
+      var inp = h('input', { value: ov[k] != null ? ov[k] : x.auto && data.overview[x.auto] ? data.overview[x.auto] : x.text, autocomplete: 'off' });
+      inp.addEventListener('change', function () { ov[k] = inp.value; });
+      return fld(x.label || '(이름 없음)', inp, x.auto ? '도구가 채움(' + (x.auto === 'baseAt' ? '기준 일자·시각' : '첫 ~ 마지막 확인 시각') + ') · 고칠 수 있음' : '직전 보고서 내용 그대로 · 고칠 수 있음');
+    }) : [];
+    function makePpt() {
+      var opts = { statusBy: o.statusBy || 'auto', diffBy: o.diffBy || 'wh', rowsPerPage: o.rowsPerPage || 0, removeMemos: o.removeMemos !== false, overviewEdits: ov, issues: P.parseIssueText(issues.value), type: 'blob' };
+      P.make(Z, cur ? cur.buf : null, an, db, opts).then(function (r) {
+        ui.pptLog = r.log;
+        download('재고실사_결과보고_' + db.session.baseAt.slice(0, 10) + '_' + (meta ? 'v' + meta.ver : '초안') + '.pptx', r.out);
+        render(); toast('보고서 PPT 를 만들었습니다 — 2장 ' + r.log.diffPages + '장(창고 ' + r.log.groups + '곳).');
+      }).catch(function (e) { toast('PPT 를 만들지 못했습니다: ' + e.message, true); });
+    }
+    function found(x, yes, no) { return h('li', { class: x ? null : 'miss' }, x ? yes : [h('strong', null, '못 찾음 — '), no]); }
+    var lg = ui.pptLog;
+    return h('section', { class: 'card no-print' }, h('h2', null, '보고서 PPT (직전 보고서 내용만 바꾸기)'),
+      h('p', null, '지난번 보고서(pptx)를 올리면 디자인 · 마스터 · 글꼴은 그대로 두고 숫자와 표만 이번 실사로 바꿉니다. 올리지 않으면 기본 양식으로 만듭니다. 파일은 이 브라우저 안에서만 읽습니다.'),
+      h('div', { class: 'drop' }, h('label', { class: 'btn btn-primary' }, file, '직전 보고서 pptx 고르기'),
+        cur ? h('button', { type: 'button', class: 'btn', onclick: function () { ui.ppt = null; ui.pptOv = {}; ui.pptLog = null; render(); } }, '기본 양식으로') : null),
+      h('p', { class: 'note' }, cur ? '양식: 「' + cur.name + '」 (슬라이드 ' + info.slides + '장)' : '양식: 기본 양식(도구에 들어 있음)'),
+      info ? h('ul', { class: 'note' },
+        found(info.overview, '1장 개요 표 — 실사 시행일 · 집계 기준 시점을 채움, 실사 방법 칸은 직전 내용 그대로(아래에서 고침)', '1장 개요 표(실사 시행일 · 집계 기준 시점)를 찾지 못함'),
+        found(info.status, info.status ? '1장 실사 현황 표 — 행 이름: ' + (info.status.labels.filter(Boolean).join(', ') || '(비어 있음)') + (info.status.unit ? ' · ' + info.status.unit : '') : '', '1장 실사 현황 표(전체재고 · 실사완료 · 미실시)를 찾지 못함'),
+        found(info.diff, info.diff ? '2장 차이 내용 — 차이 슬라이드 ' + info.diffSlides.length + '장 중 첫 장을 본떠 창고마다 새로 만듦(한 장 ' + info.diff.cap + '줄, 넘치면 이어지는 장) · 열: ' + info.diff.head.join(' / ') : '', '2장 차이 내용 표(전산수량 · 실물수량 · 차이수량)를 찾지 못해 2장은 그대로 둠'),
+        found(info.issue, info.issue ? '3장 이슈사항 및 개선 — 칸 ' + info.issue.rows + '줄에 아래 초안을 넣음(PPT 에서 고칠 수 있음)' : '', '3장 이슈 슬라이드(「이슈 사항」 머리 상자)를 찾지 못함'),
+        info.memos ? h('li', null, '작성 메모 상자 ' + info.memos + '개(「(계산로직)」 · 「AI가 초안 …」) — 아래 선택에 따라 지움') : null) : h('p', { class: 'note' }, '양식을 읽는 중…'),
+      h('div', { class: 'form-grid' },
+        sel('실사 현황 표의 행', 'statusBy', dimOpts, '자동: 직전 표의 행 이름(예: 원자재 · 반제품)이 자재타입이면 자재타입, 창고명이면 창고. 맞는 것이 없으면 창고.'),
+        sel('2장 슬라이드 나누기', 'diffBy', [['wh', '창고(저장위치명)마다 한 장'], ['site', '창고위치(사내/사외)마다 한 장']]),
+        fld('2장 한 장에 넣을 줄 수', rpp, '비우면 직전 보고서의 줄 높이로 자동. 넘치는 품목은 「(2/3)」 처럼 이어지는 장으로.'),
+        h('label', { class: 'opt' }, memo, h('span', null, h('span', { class: 't' }, '작성 메모 상자 지우기'), h('span', { class: 's' }, '「(계산로직)」 처럼 만드는 사람에게 남긴 빨간 메모'))) ),
+      ovRows.length ? [h('h3', null, '1장 개요 칸'), h('div', { class: 'form-grid' }, ovRows)] : null,
+      h('h3', null, '3장 이슈사항 및 개선 (초안 — 「주제 | 이슈 | 개선」 한 줄씩, 한 칸 안 줄바꿈은 「 ; 」)'), issues,
+      h('div', { class: 'btn-row', style: 'margin:10px 0' },
+        h('button', { type: 'button', class: 'btn btn-primary', onclick: makePpt }, 'PPT 만들기'),
+        h('button', { type: 'button', class: 'btn', onclick: function () { o.issuesText = ''; save(); render(); } }, '3장 초안 다시 채우기')),
+      h('p', { class: 'note' }, '차이수량 = 실물수량 − 전산수량(모자라면 −), 차이금액 = 차이수량 × 단가, 0 이 아니면 빨간 글자, 합계 줄은 차이수량 · 차이금액만. 실사 현황의 「실사완료」는 현장 입력이 된 품목의 전산 수량 · 금액 합, 실사인원 0 창고는 「-」.'),
+      lg ? h('p', { class: 'alert info' }, '만든 PPT: 슬라이드 ' + lg.slides + '장 · 2장 ' + lg.diffPages + '장(창고 ' + lg.groups + '곳, 한 장 ' + (lg.cap || '-') + '줄) · 실사 현황 행 기준 ' + ({ wh: '창고', site: '창고위치', mkind: '자재타입', mtype: '자재유형' }[lg.statusDim] || '-') + (lg.removedMemos ? ' · 메모 상자 ' + lg.removedMemos + '개 지움' : '')) : null,
+      lg && lg.warnings.length ? lg.warnings.map(function (w) { return h('p', { class: 'alert warn' }, w); }) : null);
   }
   function aiCard(an) {
     var mask = db.mask !== false;

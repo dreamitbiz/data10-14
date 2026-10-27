@@ -244,7 +244,7 @@ test('기록서 양식 — ERP 원래 열 뒤에 담당자 · 실사자 · 실�
   assert.deepEqual(sheets.map(x => x.name), ['지시정보', L.MAIN_SHEET, '실사갑', '실사병', '실사을']);
   const main = sheets[1].aoa;
   assert.deepEqual(main[0], ['재고번호', '자재코드', '자재내역', '저장위치', '저장위치명', '창고위치', '단가', '금액', 'Location', '수량', '담당자', '실사자', '실물수량', '차이수량', '사유', '특이사항', '확인자', '확인시각']);
-  assert.equal(sheets[1].formula[0].f, 'IF(M2="","",J2-M2)', '차이수량 = 수량 − 실물수량(견본과 같은 방향)');
+  assert.equal(sheets[1].formula[0].f, 'IF(M2="","",M2-J2)', '차이수량 = 실물수량 − 수량(3차 반영: 모자라면 −)');
   assert.ok(sheets[0].aoa.some(r => r[0] === '이번 실사 제외 창고'));
   const w = L.parseOrderWorkbook(toBook(sheets));
   assert.equal(w.error, undefined);
@@ -424,7 +424,7 @@ test('휴대폰 기록을 기록서 엑셀로 내보냈다가 다시 넣어도 �
   assert.equal(back.records.length, 1);
   assert.equal(L.mergeRecords([v.record], back.records).added, 0);
   const row = out[1].aoa.find((r, i) => i && r[col(out[1].aoa, '자재코드')] === 'X01');
-  assert.equal(row[col(out[1].aoa, '차이수량')], 1, '수량 3 − 실물 2');
+  assert.equal(row[col(out[1].aoa, '차이수량')], -1, '실물 2 − 수량 3 = −1 (모자라면 −)');
 });
 
 console.log('차이대사');

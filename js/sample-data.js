@@ -212,9 +212,9 @@
       s.aoa.forEach(function (row, i) {
         var o = i ? by[row[c('재고번호')]] : null; if (!o) return;
         var sys = row[c('수량')];
-        row[c('실물수량')] = o.qty; row[c('차이수량')] = sys - o.qty; row[c('사유')] = o.reason || null; row[c('특이사항')] = o.note || null;
+        row[c('실물수량')] = o.qty; row[c('차이수량')] = o.qty - sys; row[c('사유')] = o.reason || null; row[c('특이사항')] = o.note || null;
         row[c('확인자')] = o.by; row[c('확인시각')] = o.at.slice(0, 16).replace('T', ' ');
-        (s.formula || []).forEach(function (f) { if (f.a === L.colName(c('차이수량')) + (i + 1)) f.v = sys - o.qty; });
+        (s.formula || []).forEach(function (f) { if (f.a === L.colName(c('차이수량')) + (i + 1)) f.v = o.qty - sys; });
       });
     }
     sheets.forEach(function (s) {

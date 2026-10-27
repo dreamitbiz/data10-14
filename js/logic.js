@@ -512,7 +512,7 @@
     aoa.push([]);
     aoa.push(['사유 구분', reasonList(opts.settings).join(' / ')]);
     aoa.push(['허용 기준', tolText(opts.settings)]);
-    aoa.push(['차이수량', '수량(시스템) − 실물수량. 모자라면 +, 남으면 −. 실물수량을 적으면 저절로 계산됩니다.']);
+    aoa.push(['차이수량', '실물수량 − 수량(시스템). 모자라면 −, 남으면 +. 실물수량을 적으면 저절로 계산됩니다.']);
     aoa.push(['작성 방법', '이 파일 하나를 SharePoint 에 올리고, 각자 자기 이름 시트(또는 「' + MAIN_SHEET + '」 시트의 자기 줄)에 실물수량을 적습니다. 차이가 있으면 사유를 위 구분에서 골라 적고, 필요하면 특이사항·확인자·확인시각도 적습니다. 다 적으면 이 파일을 그대로 ③ 취합에 넣습니다.']);
     return aoa;
   }
@@ -528,15 +528,16 @@
       var c = res[it.no] ? res[it.no].current : null;
       return cols.map(function (x) { return colValue(it, x); }).concat([
         managerOf(it, session) || null, assigneeOf(it, session, assign) || null,
-        c ? c.qty : null, c ? round(it.sys - c.qty, 6) : null, c ? c.reason || null : null, c ? c.note || null : null,
+        c ? c.qty : null, c ? round(c.qty - it.sys, 6) : null, c ? c.reason || null : null, c ? c.note || null : null,
         c ? c.by : null, c && c.at ? fmtTime(c.at) : null]);
     }
     function sheet(name, list) {
       var aoa = [head].concat(list.map(row));
       // 차이수량 칸은 엑셀 수식(실물수량을 적으면 저절로) — 쓰는 쪽(app · make-samples)에서 셀에 붙입니다
+      // 3차 반영(10-27): 방향은 실물 − 수량(모자라면 −). 수강생 답 「모자라면 - 로 표현」. 화면 · 보고서의 「차이」와 같은 방향
       var formula = sysIdx < 0 ? [] : list.map(function (it, i) {
         var r = i + 2, sa = colName(sysIdx) + r, ca = colName(cntIdx) + r, v = aoa[i + 1][dIdx];
-        return { a: colName(dIdx) + r, f: 'IF(' + ca + '="","",' + sa + '-' + ca + ')', v: v };
+        return { a: colName(dIdx) + r, f: 'IF(' + ca + '="","",' + ca + '-' + sa + ')', v: v };
       });
       return { name: name, aoa: aoa, formula: formula };
     }
@@ -1038,7 +1039,7 @@
   }
 
   /* ── 12. 저장 ───────────────────────────────────────────────── */
-  function emptyDb() { return { schema: SCHEMA_VERSION, session: null, items: [], excludedItems: [], assign: {}, records: [], picks: {}, files: [], reports: [], settings: cleanSettings({}), aiNotes: '', mask: true, sample: false }; }
+  function emptyDb() { return { schema: SCHEMA_VERSION, session: null, items: [], excludedItems: [], assign: {}, records: [], picks: {}, files: [], reports: [], settings: cleanSettings({}), aiNotes: '', mask: true, sample: false, pptOpts: {} }; }
   function restoreDb(o) {
     var db = emptyDb();
     if (!o || typeof o !== 'object') return db;
@@ -1054,6 +1055,13 @@
     if (typeof o.aiNotes === 'string') db.aiNotes = o.aiNotes;
     db.mask = o.mask !== false;
     db.sample = !!o.sample;
+    if (o.pptOpts && typeof o.pptOpts === 'object') db.pptOpts = {
+      statusBy: ['auto', 'wh', 'site', 'mkind', 'mtype'].indexOf(o.pptOpts.statusBy) >= 0 ? o.pptOpts.statusBy : 'auto',
+      diffBy: o.pptOpts.diffBy === 'site' ? 'site' : 'wh',
+      rowsPerPage: Math.max(0, Math.min(40, +o.pptOpts.rowsPerPage || 0)),
+      removeMemos: o.pptOpts.removeMemos !== false,
+      issuesText: typeof o.pptOpts.issuesText === 'string' ? o.pptOpts.issuesText.slice(0, 4000) : ''
+    };
     return db;
   }
 

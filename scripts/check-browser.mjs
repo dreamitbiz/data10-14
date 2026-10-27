@@ -173,6 +173,27 @@ try {
   const rep = book(await dl(office, () => office.locator('button', { hasText: '결과서 엑셀' }).click()));
   ok(rep.wb.SheetNames.includes('창고위치별') && rep.wb.SheetNames.includes('실사자별'), '결과서 엑셀 — ' + rep.wb.SheetNames.join(','));
   ok(rep.sheets[0].aoa.some(r => r[0] === '이번 실사 제외 창고'), '결과서에 제외 창고');
+  // 3차 반영 — 보고서 PPT: 기본 양식으로 만들기 → 직전 보고서(가상 양식) 올려서 만들기
+  const JSZip = require(path.join(root, 'vendor/jszip.min.js'));
+  const P = require(path.join(root, 'js/pptx-report.js'));
+  const pptCard = office.locator('section.card', { hasText: '보고서 PPT' });
+  ok(/기본 양식/.test(await pptCard.innerText()), 'PPT 카드 — 기본 양식 안내');
+  const d0 = await P.dump(JSZip, fs.readFileSync(await dl(office, () => pptCard.locator('button', { hasText: 'PPT 만들기' }).click())));
+  ok(d0.length >= 3 && d0.some(s => s.tables.some(t => t.kind === 'diff')), '기본 양식 PPT — 슬라이드 ' + d0.length + '장');
+  await pptCard.locator('input[type=file]').setInputFiles(path.join(root, 'samples/재고실사_결과보고_직전양식_샘플.pptx'));
+  await office.waitForTimeout(600);
+  const ct = await pptCard.innerText();
+  ok(/차이 슬라이드 2장/.test(ct) && /원자재/.test(ct) && /메모 상자 4개/.test(ct), '직전 보고서 구조 읽음(차이 슬라이드 2장 · 현황 행 · 메모 4개)');
+  await pptCard.locator('label.field', { hasText: '협력사재고' }).first().locator('input').fill('협력사 확인서 2곳');
+  await pptCard.locator('label.field', { hasText: '협력사재고' }).first().locator('input').dispatchEvent('change');
+  const pf = await dl(office, () => pptCard.locator('button', { hasText: 'PPT 만들기' }).click());
+  const d1 = await P.dump(JSZip, fs.readFileSync(pf));
+  const ov = d1[0].tables.find(t => t.kind === 'overview').rows;
+  ok(ov[2][1] === '26.09.30  18:00' && ov[5][1] === '협력사 확인서 2곳', '1장 개요 — 기준 시점 자동 · 고친 칸 반영');
+  ok(!d1.some(s => s.shapes.some(t => /계산로직/.test(t))), '메모 상자 지움');
+  const dr = d1.flatMap(s => s.tables.filter(t => t.kind === 'diff').flatMap(t => t.rows.slice(1).filter(r => r[0] !== '합계')));
+  ok(dr.length > 20 && dr.every(r => Number(r[5].replace(/,/g, '')) === Number(r[4].replace(/,/g, '')) - Number(r[3].replace(/,/g, ''))), '2장 차이수량 = 실물 − 전산 (' + dr.length + '품목)');
+  ok(/만든 PPT: 슬라이드/.test(await pptCard.innerText()), '만든 결과 안내');
 
   // ⑥ 폭별 가로 넘침
   console.log('⑥ 화면 × 폭 가로 넘침');

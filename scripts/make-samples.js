@@ -3,12 +3,15 @@
 //   samples/ERP_재고현황_다운로드_샘플_2026-09.xlsx       — ERP 재고 엑셀(첫 줄 안내 · 빈 줄 2개 · 머리행 · 추가 열 예시)
 //   samples/창고배정표_샘플_2026-09.xlsx                  — 창고 목록과 창고별 담당 인원(실사인원 0 = 이번 실사 제외)
 //   samples/재고실사기록서_SharePoint취합_샘플.xlsx        — 이 도구가 낸 기록서를 SharePoint 에 올려 실사자E(자기 시트)·실사자C(전체 시트)가 채운 것
+//   samples/재고실사_결과보고_직전양식_샘플.pptx           — 3차 반영: 「직전 보고서」 모양(1장 개요 · 실사 현황 / 2장 차이 내용 2장 / 3장 이슈, 작성 메모 상자). 회사명 · 숫자는 가상
 // 쓴 파일을 앱과 같은 방식으로 다시 읽어 품목 수·배정·기록 수가 맞는지 확인합니다.
 const fs = require('fs');
 const path = require('path');
 const XLSX = require('../vendor/xlsx.full.min.js');
 const L = require('../js/logic.js');
 const Sample = require('../js/sample-data.js');
+const P = require('../js/pptx-report.js');
+const JSZip = require('../vendor/jszip.min.js');
 
 const out = path.join(__dirname, '..', 'samples');
 fs.mkdirSync(out, { recursive: true });
@@ -52,3 +55,15 @@ write(f3, sheets);
 const w = L.parseOrderWorkbook(readBack(f3), { fileName: b.eFile });
 if (w.error || w.records.length !== b.heldOut.length + b.mainRows.length || w.session.id !== b.sessionId) throw new Error('SharePoint 샘플 다시 읽기 실패: ' + (w.error || w.records.length));
 console.log(b.eFile, '기록', w.records.length, '·', w.warnings.join(' / '));
+
+// 4) 직전 보고서 양식(pptx) — 수강생이 보낸 보고서와 같은 짜임(내용 칸은 비어 있고 「(계산로직)」 메모가 붙은 상태). 회사명은 가상
+const PPT = '재고실사_결과보고_직전양식_샘플.pptx';
+for (const f of fs.readdirSync(out)) if (f.endsWith('.pptx')) fs.unlinkSync(path.join(out, f));
+const tpl = P.defaultTemplate(JSZip, { company: '가나산업', memos: true, extraDiffSlide: true, placeholder: true, statusLabels: ['원자재', '부자재', '제품', '반제품', '상품', '저장품', '포장재'] });
+tpl.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }).then(buf => {
+  fs.writeFileSync(path.join(out, PPT), buf);
+  return P.inspect(JSZip, buf);
+}).then(info => {
+  if (!info.overview || !info.status || !info.diff || info.diffSlides.length !== 2 || !info.issue || info.memos !== 4) throw new Error('보고서 양식 샘플 다시 읽기 실패: ' + JSON.stringify(info).slice(0, 300));
+  console.log(PPT, '슬라이드', info.slides, '· 차이 슬라이드', info.diffSlides.length, '· 메모', info.memos, '· 현황 행', info.status.labels.join(','));
+}).catch(e => { console.error(e); process.exitCode = 1; });
