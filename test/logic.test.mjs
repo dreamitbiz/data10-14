@@ -597,4 +597,11 @@ test('AI 연결 설정 — data10-14 저장 칸, 키가 없으면 인증 머리�
   assert.equal(r.init.headers.Authorization, undefined);
 });
 
+const { versions } = await import('../scripts/bump-version.mjs');
+test('판 맞추기 — index.html ?v= · logic.js · app.js 가 같은 판 (scripts/bump-version.mjs)', () => {
+  const v = versions();
+  assert.equal(v.logic, L.VERSION, 'logic.js VERSION'); assert.equal(v.app, L.VERSION, 'app.js APP_VERSION');
+  assert.ok(v.html.length >= 11 && v.html.every(x => x === L.VERSION), 'index.html 의 모든 js·css 에 ?v=' + L.VERSION + ' — ' + JSON.stringify(v.html));
+});
+
 console.log('\n' + passed + '개 통과' + (process.exitCode ? ' — 실패가 있습니다' : ''));

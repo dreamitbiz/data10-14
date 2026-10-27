@@ -16,6 +16,9 @@
   else root.STLogic = factory();
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
+  /* 판(版) — index.html 의 ?v= · app.js 의 APP_VERSION 과 같아야 합니다(scripts/bump-version.mjs 로 함께 올림).
+     브라우저가 옛 logic.js 와 새 app.js 를 섞어 쓰면 app.js 가 이 값을 보고 계산을 멈춥니다. */
+  var VERSION = '2026-10-27.1';
 
   var SCHEMA_VERSION = 1;
   var RESULT_KIND = 'data10-14.result';
@@ -1066,6 +1069,7 @@
   }
 
   return {
+    VERSION: VERSION,
     SCHEMA_VERSION: SCHEMA_VERSION, RESULT_KIND: RESULT_KIND, ERP_FIELDS: ERP_FIELDS, COUNT_FIELDS: COUNT_FIELDS, ROSTER_FIELDS: ROSTER_FIELDS, FIELD_BY_ID: FIELD_BY_ID, REASONS: REASONS, NO_REASON: NO_REASON, DIMS: DIMS, DEFAULT_SETTINGS: DEFAULT_SETTINGS, DETAIL_HEAD: DETAIL_HEAD,
     str: str, norm: norm, toNum: toNum, round: round, colName: colName, localIso: localIso, toDateTime: toDateTime, fmtTime: fmtTime, fmtNum: fmtNum, fmtWon: fmtWon, fmtSigned: fmtSigned, pctText: pctText,
     matchField: matchField, detectColumns: detectColumns, parseErp: parseErp, pickSheet: pickSheet, headerSignature: headerSignature, isSummaryRow: isSummaryRow,
