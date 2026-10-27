@@ -6,7 +6,7 @@
   var L = window.STLogic, S = window.STStore, C = window.STCharts, AIP = window.AIPanel, SMP = window.STSample;
   /* 판 맞추기 — 브라우저가 옛 logic.js 와 새 app.js 를 섞어 쓰면(Pages 캐시) 버튼과 결과가 어긋날 수 있어, 섞였으면 계산하지 않고 새로고침을 안내합니다.
      판은 scripts/bump-version.mjs 로 index.html(?v=) · logic.js 와 함께 올립니다. */
-  var APP_VERSION = '2026-10-27.1';
+  var APP_VERSION = '2026-10-27.2';
   if (!L || L.VERSION !== APP_VERSION) {
     var m0 = document.getElementById('main') || document.body;
     m0.innerHTML = '<section class="card" id="versionMismatch"><h1>새 판이 나왔습니다 — 새로고침(Ctrl+F5)해 주세요</h1><p class="alert warn">이 브라우저가 옛 파일과 새 파일을 섞어 불러왔습니다(js/logic.js ' +
@@ -866,7 +866,7 @@
       h('div', { class: 'btn-row', style: 'margin:10px 0' },
         h('button', { type: 'button', class: 'btn btn-primary', onclick: makePpt }, 'PPT 만들기'),
         h('button', { type: 'button', class: 'btn', onclick: function () { o.issuesText = ''; save(); render(); } }, '3장 초안 다시 채우기')),
-      h('p', { class: 'note' }, '차이수량 = 실물수량 − 전산수량(모자라면 −), 차이금액 = 차이수량 × 단가, 0 이 아니면 빨간 글자, 합계 줄은 차이수량 · 차이금액만. 실사 현황의 「실사완료」는 현장 입력이 된 품목의 전산 수량 · 금액 합, 실사인원 0 창고는 「-」.'),
+      h('p', { class: 'note' }, '차이수량 = 실물수량 − 전산수량(모자라면 −), 차이금액 = 차이수량 × 단가, 0 이 아니면 빨간 글자, 합계 줄은 차이수량 · 차이금액만. 실사 현황의 「실사완료」는 현장 입력이 된 품목의 실물 수량과 실물 수량 × ERP 단가, 「미실시」는 아직 안 센 품목의 전산 수량 · 금액, 행 기준은 자재타입이 있으면 자재타입, 실사인원 0 창고는 「-」.'),
       lg ? h('p', { class: 'alert info' }, '만든 PPT: 슬라이드 ' + lg.slides + '장 · 2장 ' + lg.diffPages + '장(창고 ' + lg.groups + '곳, 한 장 ' + (lg.cap || '-') + '줄) · 실사 현황 행 기준 ' + ({ wh: '창고', site: '창고위치', mkind: '자재타입', mtype: '자재유형' }[lg.statusDim] || '-') + (lg.removedMemos ? ' · 메모 상자 ' + lg.removedMemos + '개 지움' : '')) : null,
       lg && lg.warnings.length ? lg.warnings.map(function (w) { return h('p', { class: 'alert warn' }, w); }) : null);
   }

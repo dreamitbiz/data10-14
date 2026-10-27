@@ -141,7 +141,7 @@ await test('1장 개요 — 집계 기준 시점 = ERP 기준 일자·시각, �
   assert.match(ov[1][1], /^26\.10\.01 {2}\d\d:\d\d ~ /);
   assert.equal(ov[4][0], '가나산업 사내 및 사외창고'); assert.equal(ov[5][1], '(직접 입력함)');
 });
-await test('1장 실사 현황 — 행 이름이 자재타입이라 자재타입으로, 없는 「상품」 은 「-」, 합계 = 장부 합(백만원) · 실사완료 % = 전산 기준', () => {
+await test('1장 실사 현황 — 행 이름이 자재타입이라 자재타입으로, 없는 「상품」 은 「-」, 합계 = 장부 합(백만원) · 실사완료 = 실물 수량(학생 답 10-27)', () => {
   assert.equal(R.log.statusDim, 'mkind');
   const t = D[0].tables.find(x => x.kind === 'status').rows;
   const body = t.slice(2, -1), tot = t[t.length - 1];
@@ -150,9 +150,11 @@ await test('1장 실사 현황 — 행 이름이 자재타입이라 자재타입
   const sysAmt = an.rows.filter(r => r.mkind && !/^\(/.test(r.mkind)).reduce((s, r) => s + r.sysAmt, 0);
   assert.equal(tot[0], '합계'); assert.equal(num(tot[2]), Math.round(sysAmt / 1e6 * 10) / 10);
   const raw = an.rows.filter(r => r.mkind === '원자재');
-  const done = raw.filter(r => r.counted).reduce((s, r) => s + r.sys, 0), all = raw.reduce((s, r) => s + r.sys, 0);
-  assert.equal(body[0][4], (Math.round(done / all * 1000) / 10).toFixed(1));
-  assert.equal(num(body[0][7]), Math.round((all - done) / 1000 * 10) / 10, '미실시 = 전체 − 실사완료');
+  const done = raw.filter(r => r.counted).reduce((s, r) => s + r.cnt, 0), all = raw.reduce((s, r) => s + r.sys, 0);
+  const rest = raw.filter(r => !r.counted).reduce((s, r) => s + r.sys, 0);
+  assert.equal(body[0][4], (Math.round(done / all * 1000) / 10).toFixed(1), '실사완료 % = 실물 수량 ÷ 전산 전체');
+  assert.equal(num(body[0][7]), Math.round(rest / 1000 * 10) / 10, '미실시 = 아직 안 센 품목의 전산 수량');
+  assert.ok(raw.some(r => r.counted && r.cnt !== r.sys), '샘플에 차이 품목이 있어야 실물/전산이 갈린다');
 });
 await test('1장 실사 현황 — 창고로 고르면 실사인원 0 창고(시험실창고)는 모든 칸 「-」 이고 합계에서 빠짐', async () => {
   const d = await dump((await make(TPL, { statusBy: 'wh' })).out);
@@ -275,13 +277,13 @@ await test('메모 슬라이드(발표자 노트)가 달린 양식 — 지운 �
 });
 
 console.log('만들기 — 기본 양식');
-await test('기본 양식(직전 보고서 없음)으로도 같은 짜임 — 1 + 2장 n장 + 1, 꾸러미 정상, 행은 창고', async () => {
+await test('기본 양식(직전 보고서 없음)으로도 같은 짜임 — 1 + 2장 n장 + 1, 꾸러미 정상, 행은 자재타입(있으면)', async () => {
   const r = await make(null);
   const k = await checkPkg(r.out);
   assert.equal(k.ids.length, 2 + r.log.diffPages);
-  assert.equal(r.log.statusDim, 'wh');
+  assert.equal(r.log.statusDim, 'mkind');
   const d = await dump(r.out);
-  assert.ok(d[0].tables.find(t => t.kind === 'status').rows.some(r => r[0] === '시험실창고'));
+  assert.ok(d[0].tables.find(t => t.kind === 'status').rows.some(r => r[0] === '원자재'));
 });
 await test('차이가 하나도 없으면 2장을 넣지 않고 알림', async () => {
   const db0 = L.restoreDb({ session: S.session, items: S.items, assign: S.assign, records: [] });
@@ -289,6 +291,15 @@ await test('차이가 하나도 없으면 2장을 넣지 않고 알림', async (
   assert.equal(r.log.diffPages, 0); assert.ok(r.log.warnings.some(w => /차이가 있는 품목이 없어/.test(w)));
   const k = await checkPkg(r.out);
   assert.equal(k.ids.length, 2);
+});
+await test('실사완료 금액 = 실물 수량 × ERP 단가 — 전산 10개 · 200원 · 실물 9개 → 9개 · 1,800원', () => {
+  const rows = [{ whCode: 'W1', site: '사내', mkind: '원자재', sys: 10, price: 200, sysAmt: 2000, counted: true, cnt: 9 },
+    { whCode: 'W1', site: '사내', mkind: '원자재', sys: 5, price: 100, sysAmt: 500, counted: false, cnt: null }];
+  const st = P.statusGroups({ rows, whNames: {} }, ['원자재'], 'mkind');
+  const g = st.rows.find(x => x.label === '원자재');
+  assert.equal(g.totQty, 15); assert.equal(g.totAmt, 2500);
+  assert.equal(g.doneQty, 9, '실사완료 수량 = 실물'); assert.equal(g.doneAmt, 1800, '실사완료 금액 = 9 × 200');
+  assert.equal(g.restQty, 5, '미실시 = 안 센 품목 전산'); assert.equal(g.restAmt, 500);
 });
 await test('pptx 가 아니면 알아듣게 거절', async () => {
   const z = new JSZip(); z.file('a.txt', 'x');

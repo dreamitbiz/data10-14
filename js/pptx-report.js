@@ -347,10 +347,10 @@
       case 'doneAmt': return fmtScaled(g.doneAmt, U.a);
       case 'donePctQty': return fmtPct(g.doneQty, g.totQty);
       case 'donePctAmt': return fmtPct(g.doneAmt, g.totAmt);
-      case 'restQty': return fmtScaled(g.totQty - g.doneQty, U.q);
-      case 'restAmt': return fmtScaled(g.totAmt - g.doneAmt, U.a);
-      case 'restPctQty': return fmtPct(g.totQty - g.doneQty, g.totQty);
-      case 'restPctAmt': return fmtPct(g.totAmt - g.doneAmt, g.totAmt);
+      case 'restQty': return fmtScaled(g.restQty, U.q);
+      case 'restAmt': return fmtScaled(g.restAmt, U.a);
+      case 'restPctQty': return fmtPct(g.restQty, g.totQty);
+      case 'restPctAmt': return fmtPct(g.restAmt, g.totAmt);
     }
     return undefined;
   }
@@ -558,7 +558,8 @@
     }
     var dim = want && want !== 'auto' ? want : null, hit = {};
     if (!dim) {
-      var best = { dim: 'wh', n: 0, hit: {} };
+      // 2026-10-27 학생 답: 실사 현황 표는 「자재타입」별 — ERP 에 자재타입이 있으면 행 이름이 안 맞을 때의 기본값도 자재타입
+      var best = { dim: groupsBy.mkind && groupsBy.mkind.length ? 'mkind' : 'wh', n: 0, hit: {} };
       STATUS_DIMS.forEach(function (d) { if (!groupsBy[d].length) return; var h = matches(d), n = Object.keys(h).length; if (n > best.n) best = { dim: d, n: n, hit: h }; });
       dim = best.dim; hit = best.hit;
     } else hit = matches(dim);
@@ -568,11 +569,12 @@
     var have = {}; order.forEach(function (o) { if (o.k != null) have[o.k] = 1; });
     groupsBy[dim].slice().sort(function (a, b) { return a < b ? -1 : a > b ? 1 : 0; }).forEach(function (k) { if (!have[k]) order.push({ k: k, label: labelOf(k, dim) }); });
     var exMap = {}; if (dim === 'wh') (data.excluded || []).forEach(function (x) { exMap[x.wh] = x; });
-    var total = { label: '합계', totQty: 0, totAmt: 0, doneQty: 0, doneAmt: 0 };
+    var total = { label: '합계', totQty: 0, totAmt: 0, doneQty: 0, doneAmt: 0, restQty: 0, restAmt: 0 };
     var out = order.map(function (o) {
-      var g = { label: o.label, key: o.k, totQty: 0, totAmt: 0, doneQty: 0, doneAmt: 0, items: 0, excluded: o.k == null || !!exMap[o.k] && !rows.some(function (r) { return keyOf(r, dim) === o.k; }) };
-      if (o.k != null) rows.forEach(function (r) { if (keyOf(r, dim) !== o.k) return; g.items++; g.totQty += r.sys; g.totAmt += r.sysAmt; if (r.counted) { g.doneQty += r.sys; g.doneAmt += r.sysAmt; } });
-      if (!g.excluded) ['totQty', 'totAmt', 'doneQty', 'doneAmt'].forEach(function (k) { total[k] += g[k]; });
+      var g = { label: o.label, key: o.k, totQty: 0, totAmt: 0, doneQty: 0, doneAmt: 0, restQty: 0, restAmt: 0, items: 0, excluded: o.k == null || !!exMap[o.k] && !rows.some(function (r) { return keyOf(r, dim) === o.k; }) };
+      if (o.k != null) rows.forEach(function (r) { if (keyOf(r, dim) !== o.k) return; g.items++; g.totQty += r.sys; g.totAmt += r.sysAmt; if (r.counted) { var cq = Number(r.cnt) || 0; g.doneQty += cq; g.doneAmt += cq * (Number(r.price) || 0); } else { g.restQty += r.sys; g.restAmt += r.sysAmt; } });
+      // 실사완료 = 실사를 마친 품목의 실물 수량 · 실물 수량 × ERP 단가(학생 답 10-27: 전산 10개·200원 → 실물 9개 → 1,800원), 미실시 = 아직 안 센 품목의 전산 수량 · 금액
+      if (!g.excluded) ['totQty', 'totAmt', 'doneQty', 'doneAmt', 'restQty', 'restAmt'].forEach(function (k) { total[k] += g[k]; });
       return g;
     });
     return { dim: dim, rows: out, total: total, keptLabels: keepLabels };
