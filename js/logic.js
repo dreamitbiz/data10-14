@@ -18,7 +18,7 @@
   'use strict';
   /* 판(版) — index.html 의 ?v= · app.js 의 APP_VERSION 과 같아야 합니다(scripts/bump-version.mjs 로 함께 올림).
      브라우저가 옛 logic.js 와 새 app.js 를 섞어 쓰면 app.js 가 이 값을 보고 계산을 멈춥니다. */
-  var VERSION = '2026-10-27.2';
+  var VERSION = '2026-10-28.1';
 
   var SCHEMA_VERSION = 1;
   var RESULT_KIND = 'data10-14.result';
@@ -38,9 +38,10 @@
     { id: 'spec', label: '규격', aliases: ['규격', '사양', '규격사양', 'spec', 'specification'] },
     { id: 'unit', label: '단위', aliases: ['단위', '기본단위', '재고단위', 'uom', 'unit', 'bun'] },
     { id: 'wh', label: '창고(저장위치)', aliases: ['저장위치', '저장위치코드', '창고', '창고코드', '저장소', '저장장소', 'warehouse', 'wh', 'sloc', 'storagelocation', 'lgort'] },
-    { id: 'whName', label: '창고명(저장위치명)', aliases: ['저장위치명', '창고명', '창고이름', '저장소명', 'slocname', 'warehousename', 'storagelocationname'] },
+    { id: 'whName', label: '창고명(저장위치명)', aliases: ['저장위치명', '저장위치내역', '저장위치설명', '창고명', '창고내역', '창고이름', '저장소명', 'slocname', 'warehousename', 'storagelocationname'] },
     { id: 'site', label: '창고위치(사내/사외)', aliases: ['창고위치', '사내외', '사내외구분', '창고구분', '보관지역', 'site'] },
     { id: 'loc', label: '보관 자리(Location)', aliases: ['location', 'loc', 'bin', 'storagebin', '빈', '보관위치', '보관자리', '적치위치', '로케이션', '위치', '랙', '랙번호', '선반', '팔레트', '파레트'] },
+    { id: 'batch', label: '배치(로트)', aliases: ['배치', '배치번호', '로트', '로트번호', 'batch', 'batchno', 'lot', 'lotno', 'charg'] },
     { id: 'mtype', label: '자재유형', aliases: ['자재유형', '자재구분', '자재분류', '자재그룹', '자재군', '품목유형', '품목군', '품목그룹', '분류', 'materialgroup', 'category'] },
     { id: 'mkind', label: '자재타입', aliases: ['자재타입', '자재유형코드', '품목타입', '자재계정', '계정구분', '계정', '타입', 'materialtype', 'mtart', 'type'] },
     { id: 'sys', label: '시스템 수량', aliases: ['시스템수량', '전산수량', '장부수량', '재고수량', '현재고', '현재고수량', '재고', '재고량', '기말재고', '가용재고', '수량', 'qty', 'quantity', 'stock', 'stockqty', 'unrestricted'] },
@@ -154,7 +155,8 @@
     if (has('sys') && /(장부|전산|시스템|재고)/.test(n) && /수량|qty/.test(n)) return 'sys';
     if (has('amt') && /금액|가액/.test(n)) return 'amt';
     if (has('price') && /단가/.test(n)) return 'price';
-    if (has('whName') && /(창고|저장위치)/.test(n) && /(명|이름|name)/.test(n)) return 'whName';
+    // 「저장 위치 내역」(SAP 저장위치 설명)은 창고명입니다 — 「위치」가 들어 있다고 보관 자리로 읽으면 안 됩니다(10-28 수강생 ERP RAW)
+    if (has('whName') && /(창고|저장위치)/.test(n) && /(명|이름|name|내역|설명)/.test(n)) return 'whName';
     if (has('site') && /(사내|사외)/.test(n)) return 'site';
     if (has('wh') && /창고/.test(n)) return 'wh';
     if (has('loc') && /(위치|로케이션|location|bin)/.test(n)) return 'loc';
@@ -165,17 +167,27 @@
   /* aoa: 시트를 행 배열로 읽은 것(SheetJS sheet_to_json header:1).
      반환: { headerRow, map:{field:col}, headers:[글자], missing:[], warnings:[] }
      꼭 필요한 것: (재고번호 또는 자재코드) + 창고 + 시스템 수량. mode:'count' 이면 (재고번호 또는 자재코드) + 실사 수량. */
+  /* 머리 글자 → 항목 후보. 별칭과 똑같은 머리(예: 「Location」)가 비슷하기만 한 머리보다 먼저 —
+     10-28: 「저장 위치 내역」이 비슷한 말로 보관 자리 후보가 되어, 뒤에 있는 진짜 「Location」 열을 밀어냈습니다 */
+  function headerCands(headers) {
+    var cands = {}, exact = {};
+    headers.forEach(function (t, c) {
+      var fid = matchField(t);
+      if (!fid) return;
+      (cands[fid] = cands[fid] || []).push(c);
+      if (FIELD_BY_ID[fid].aliases.indexOf(norm(t)) >= 0) exact[c] = 1;
+    });
+    Object.keys(cands).forEach(function (fid) { cands[fid].sort(function (a, b) { return (exact[b] || 0) - (exact[a] || 0) || a - b; }); });
+    return cands;
+  }
   function detectColumns(aoa, overrides, mode) {
     aoa = aoa || [];
     var limit = Math.min(aoa.length, 30);
     var best = -1, bestScore = 0, bestMap = null, bestHeaders = null, bestDup = null;
     for (var r = 0; r < limit; r++) {
-      var row = aoa[r] || [], headers = [], cands = {};
-      for (var c = 0; c < row.length; c++) {
-        var t = str(row[c]); headers.push(t);
-        var fid = matchField(t);
-        if (fid) (cands[fid] = cands[fid] || []).push(c);
-      }
+      var row = aoa[r] || [], headers = [];
+      for (var c = 0; c < row.length; c++) headers.push(str(row[c]));
+      var cands = headerCands(headers);
       var res = resolveCands(cands, headers), map = res.map, dup = res.dup;
       var key = map.no != null || map.code != null;
       var ok = mode === 'count' ? key && map.cnt != null : key && map.sys != null && map.wh != null;
@@ -191,8 +203,7 @@
       var most = -1, cnt = 0;
       for (var k = 0; k < limit; k++) { var n = (aoa[k] || []).filter(function (x) { return str(x); }).length; if (n > cnt) { cnt = n; most = k; } }
       out.headerRow = most; out.headers = most >= 0 ? (aoa[most] || []).map(str) : [];
-      var cc = {}; out.headers.forEach(function (t, c) { var f = matchField(t); if (f) (cc[f] = cc[f] || []).push(c); });
-      out.map = resolveCands(cc, out.headers).map; // 찾은 것만이라도 미리 연결
+      out.map = resolveCands(headerCands(out.headers), out.headers).map; // 찾은 것만이라도 미리 연결
     } else {
       out.map = bestMap; out.headers = bestHeaders;
       bestDup.forEach(function (d) { out.warnings.push('「' + d.label + '」 열이 ' + FIELD_BY_ID[d.fid].label + '(으)로 한 번 더 보입니다. 앞의 것(' + colName(out.map[d.fid]) + ')을 씁니다.'); });
@@ -240,8 +251,23 @@
     return false;
   }
   function isBlankRow(row) { return !row || !row.some(function (x) { return str(x) !== ''; }); }
-  /* 재고번호가 없는 ERP 파일은 자재코드 @ 창고 / 위치 로 열쇠를 만듭니다 */
-  function makeKey(code, wh, loc) { return code + '@' + wh + (loc ? '/' + loc : ''); }
+  /* 재고번호가 없는 ERP 파일은 자재코드 @ 창고 / 위치 (/ 배치) 로 열쇠를 만듭니다 */
+  function makeKey(code, wh, loc, batch) { return code + '@' + wh + (loc ? '/' + loc : '') + (batch ? '/' + batch : ''); }
+  /* 줄마다 하나뿐인 재고번호 — 10-28 수강생 데이터 신뢰도 지적: 「작업지시는 올린 그대로, 한 줄도 합치지 않는다」.
+     같은 열쇠가 또 나오면(같은 자재·창고·위치가 여러 줄) 합치지 않고 나온 순서대로 「#2」「#3」을 붙입니다.
+     ERP 파일과 그 파일로 만든 기록서를 같은 순서로 읽으므로 같은 줄은 같은 번호가 됩니다. */
+  function rowKeyer() {
+    var seen = {};
+    return function (base) { var n = seen[base] = (seen[base] || 0) + 1; return n > 1 ? base + '#' + n : base; };
+  }
+  /* 날짜 열(최종 입고일 · 생산일자 …) — 엑셀 일련번호(45930)로 오면 'YYYY-MM-DD' 로 둡니다 */
+  var DATE_HEAD_RE = /(일자|날짜|일시|date|일)$/;
+  function isDateHead(h) { var n = norm(h); return !!n && DATE_HEAD_RE.test(n) && !/(요일|단위|일련)/.test(n); }
+  function extValue(h, v) {
+    if (v instanceof Date) return localIso(v).slice(0, 10);
+    if (isDateHead(h)) { var d = toDateTime(v); if (d) return d.slice(11) === '00:00:00' ? d.slice(0, 10) : d.slice(0, 16).replace('T', ' '); }
+    return v;
+  }
 
   /* 머리행의 열 목록 — [{ h: 머리 글자, f: 항목 id 또는 null(모르는 열 — 그대로 싣기), c: 열 번호 }] */
   function sourceCols(det) {
@@ -259,11 +285,11 @@
   function parseErp(aoa, opts) {
     opts = opts || {};
     var det = detectColumns(aoa, opts.overrides);
-    var out = { det: det, items: [], cols: [], skipped: [], warnings: [], summary: 0, blankQty: 0, noPrice: 0, merged: 0, generatedKey: false };
+    var out = { det: det, items: [], cols: [], skipped: [], warnings: [], summary: 0, blankQty: 0, noPrice: 0, merged: 0, dupKeys: 0, generatedKey: false };
     if (det.missing.length) return out;
     out.cols = sourceCols(det).filter(function (x) { return TOOL_FIELDS.indexOf(x.f) < 0 || x.f === 'no'; });
     var extCols = out.cols.filter(function (x) { return x.f == null; });
-    var m = det.map, byNo = {};
+    var m = det.map, keyOf = rowKeyer();
     function cell(row, f) { return m[f] == null ? null : row[m[f]]; }
     out.generatedKey = m.no == null;
     for (var r = det.headerRow + 1; r < aoa.length; r++) {
@@ -271,8 +297,11 @@
       if (isBlankRow(row)) continue;
       if (isSummaryRow(row)) { out.summary++; continue; }
       var code = str(cell(row, 'code')), wh = str(cell(row, 'wh')), loc = str(cell(row, 'loc'));
-      var no = m.no != null ? str(cell(row, 'no')) : (code ? makeKey(code, wh, loc) : '');
+      var no = m.no != null ? str(cell(row, 'no')) : (code ? makeKey(code, wh, loc, str(cell(row, 'batch'))) : '');
       if (!no) { out.skipped.push({ row: r + 1, why: '재고번호·자재코드 빈칸' }); continue; }
+      var key = keyOf(no);
+      if (key !== no) out.dupKeys++;
+      no = key;
       if (!wh) { out.skipped.push({ row: r + 1, why: '창고 빈칸 (' + no + ')' }); continue; }
       var sys = toNum(cell(row, 'sys'));
       if (sys === null) { sys = 0; out.blankQty++; }
@@ -289,17 +318,12 @@
         loc: loc, mtype: str(cell(row, 'mtype')), mkind: str(cell(row, 'mkind')),
         sys: sys, price: price, amt: amt, row: r + 1
       };
-      if (extCols.length) { it.ext = {}; extCols.forEach(function (x) { var v = row[x.c]; if (v != null && v !== '') it.ext[x.h] = v instanceof Date ? localIso(v).slice(0, 10) : v; }); }
-      if (byNo[no]) {
-        // 같은 열쇠가 또 나오면(같은 자재·같은 위치가 로트별로 나뉜 ERP 등) 수량·금액을 합칩니다
-        var a = byNo[no];
-        a.sys += sys; a.amt += amt; a.price = a.sys ? a.amt / a.sys : a.price;
-        out.merged++;
-        continue;
-      }
-      byNo[no] = it; out.items.push(it);
+      if (m.batch != null) it.batch = str(cell(row, 'batch'));
+      if (extCols.length) { it.ext = {}; extCols.forEach(function (x) { var v = row[x.c]; if (v != null && v !== '') it.ext[x.h] = extValue(x.h, v); }); }
+      // 10-28: 같은 열쇠의 줄을 합치지 않습니다(예전에는 수량·금액을 더해 한 줄로 — 수강생 기록서에 엉뚱한 기말재고가 찍힌 원인)
+      out.items.push(it);
     }
-    if (out.merged) out.warnings.push('같은 재고번호(또는 같은 자재·창고·위치)가 ' + out.merged + '번 더 나와 수량·금액을 합쳤습니다.');
+    if (out.dupKeys) out.warnings.push('같은 ' + (m.no != null ? '재고번호' : '자재·창고·위치') + '인 줄이 ' + out.dupKeys + '개 더 있습니다. 합치지 않고 ERP 줄마다 따로 실사하도록 재고번호 뒤에 「#2」「#3」을 붙였습니다.');
     if (out.blankQty) out.warnings.push('수량 빈칸 ' + out.blankQty + '행은 0 으로 읽었습니다.');
     if (out.noPrice) out.warnings.push('단가·금액이 없는 ' + out.noPrice + '행은 금액 차이를 0 으로 셉니다.');
     if (out.generatedKey) out.warnings.push('재고번호 열이 없어 「자재코드@창고/위치」를 재고번호로 씁니다.');
@@ -550,6 +574,24 @@
     });
     return sheets;
   }
+  /* 엑셀 칸 서식 — 10-28 수강생 요청: 수량·금액은 천 단위 쉼표(12,000), 날짜는 yyyy-mm-dd.
+     ws: SheetJS 시트 객체(aoa_to_sheet 결과). 숫자 칸은 숫자 그대로 두고 표시 서식(z)만 붙입니다(엑셀에서 계산 · 정렬 그대로).
+     'YYYY-MM-DD' 글자는 엑셀 날짜 칸(일련번호 + yyyy-mm-dd 서식)으로 바꿉니다. 수식 칸(차이수량)도 쉼표 서식. */
+  var NUM_FMT = '#,##0', NUM_FMT_DEC = '#,##0.###', DATE_FMT = 'yyyy-mm-dd';
+  function formatCells(ws) {
+    Object.keys(ws || {}).forEach(function (a) {
+      if (a.charAt(0) === '!') return;
+      var c = ws[a];
+      if (!c || c.z) return;
+      if (c.f) { c.z = typeof c.v === 'number' && !Number.isInteger(c.v) ? NUM_FMT_DEC : NUM_FMT; return; }
+      if (c.t === 'n' && isFinite(c.v)) { c.z = Number.isInteger(c.v) ? NUM_FMT : NUM_FMT_DEC; return; }
+      if (c.t === 's' && /^\d{4}-\d\d-\d\d$/.test(c.v)) {
+        var t = Date.UTC(+c.v.slice(0, 4), +c.v.slice(5, 7) - 1, +c.v.slice(8, 10));
+        if (!isNaN(t)) { c.t = 'n'; c.v = t / 86400000 + 25569; c.z = DATE_FMT; delete c.w; }
+      }
+    });
+    return ws;
+  }
   function sortForWalk(items) {
     // 현장에서 걷는 순서: 창고 → 보관 자리 → 재고번호
     return items.slice().sort(function (a, b) { return cmp(a.wh, b.wh) || cmp(a.loc, b.loc) || cmp(a.no, b.no); });
@@ -683,7 +725,7 @@
     var det = detectColumns(aoa, opts.overrides, 'count');
     var out = { det: det, records: [], warnings: [], blank: 0, unknown: [] };
     if (det.missing.length) return out;
-    var m = det.map, byNo = {};
+    var m = det.map, byNo = {}, keyOf = rowKeyer();
     (opts.items || []).forEach(function (it) { byNo[it.no] = it; });
     function cell(row, f) { return m[f] == null ? null : row[m[f]]; }
     var noReason = 0, noBy = 0;
@@ -691,8 +733,9 @@
       var row = aoa[r] || [];
       if (isBlankRow(row) || isSummaryRow(row)) continue;
       var no = m.no != null ? str(cell(row, 'no')) : '';
-      if (!no && m.code != null) { var code = str(cell(row, 'code')); if (code) no = makeKey(code, str(cell(row, 'wh')), str(cell(row, 'loc'))); }
+      if (!no && m.code != null) { var code = str(cell(row, 'code')); if (code) no = makeKey(code, str(cell(row, 'wh')), str(cell(row, 'loc')), str(cell(row, 'batch'))); }
       if (!no) continue;
+      no = keyOf(no);
       var cnt = toNum(cell(row, 'cnt'));
       if (cnt === null) { out.blank++; continue; }
       if (isNaN(cnt) || cnt < 0) { out.warnings.push((r + 1) + '행 ' + no + ': 실사 수량을 읽지 못했습니다(' + str(cell(row, 'cnt')) + ').'); continue; }
@@ -894,7 +937,7 @@
     var by = {};
     rows.forEach(function (r) { if (r.counted && r.at) { var k = r.at.slice(0, 13); by[k] = (by[k] || 0) + 1; } });
     var keys = Object.keys(by).sort(), cum = 0;
-    return keys.map(function (k) { cum += by[k]; return { key: k, label: k.slice(5, 10).replace('-', '/') + ' ' + k.slice(11, 13) + '시', n: by[k], cum: cum }; });
+    return keys.map(function (k) { cum += by[k]; return { key: k, label: k.slice(0, 10) + ' ' + k.slice(11, 13) + '시', n: by[k], cum: cum }; });
   }
   function hasValues(rows, k) { return rows.some(function (r) { return r[k] && r[k] !== '(빈칸)' && r[k] !== '(목록에 없음)'; }); }
   function analyze(db) {
@@ -978,7 +1021,7 @@
     L.push('재고실사 결과 보고 — ' + (s.title || ''));
     L.push('보고서 버전: ' + verText(meta) + ' · 기준 일자·시각(ERP 재고): ' + fmtTime(s.baseAt) + ' · 지시서 ID: ' + (s.id || ''));
     L.push('허용 기준: ' + tolText(an.S));
-    if (an.excluded.length) L.push('이번 실사 제외: ' + an.excluded.map(function (x) { return whLabel(x) + '(' + x.items + '품목' + (x.note ? ', ' + x.note : '') + ')'; }).join(' · '));
+    if (an.excluded.length) L.push('이번 실사 제외: ' + an.excluded.map(function (x) { return whLabel(x) + '(' + fmtNum(x.items) + '품목' + (x.note ? ', ' + x.note : '') + ')'; }).join(' · '));
     L.push('');
     L.push('1. 총괄');
     L.push('- 대상 ' + fmtNum(a.items) + '품목 중 ' + fmtNum(a.counted) + '품목 실사(진행률 ' + pctText(a.progress) + '), 일치 ' + fmtNum(a.matched) + '품목(정확도 ' + pctText(a.accuracy) + ')');
@@ -986,10 +1029,10 @@
     if (an.conflicts.length) L.push('- 미해결 충돌 ' + an.conflicts.length + '품목 — 취합 화면에서 채택할 기록을 골라야 확정됩니다.');
     L.push('');
     L.push('2. 창고별');
-    an.dims.wh.forEach(function (x) { L.push('- ' + x.key + ': ' + x.counted + '/' + x.items + ' 실사(' + pctText(x.progress) + '), 차이 ' + x.diffItems + '품목, 순차이 ' + fmtSigned(x.netAmt, true)); });
+    an.dims.wh.forEach(function (x) { L.push('- ' + x.key + ': ' + fmtNum(x.counted) + '/' + fmtNum(x.items) + ' 실사(' + pctText(x.progress) + '), 차이 ' + fmtNum(x.diffItems) + '품목, 순차이 ' + fmtSigned(x.netAmt, true)); });
     L.push('');
     L.push('3. 사유별 (차이 품목)');
-    an.reasons.filter(function (x) { return x.items; }).sort(function (x, y) { return y.absAmt - x.absAmt; }).forEach(function (x) { L.push('- ' + x.key + ': ' + x.items + '품목(' + pctText(x.share) + '), 절대 차이 ' + fmtWon(x.absAmt)); });
+    an.reasons.filter(function (x) { return x.items; }).sort(function (x, y) { return y.absAmt - x.absAmt; }).forEach(function (x) { L.push('- ' + x.key + ': ' + fmtNum(x.items) + '품목(' + pctText(x.share) + '), 절대 차이 ' + fmtWon(x.absAmt)); });
     L.push('');
     L.push('4. 차이 금액 상위');
     an.top.slice(0, 10).forEach(function (r, i) { L.push((i + 1) + '. ' + r.no + ' ' + (r.name || r.code) + ' [' + r.wh + '] 시스템 ' + fmtNum(r.sys) + ' → 실사 ' + fmtNum(r.cnt) + ' (' + fmtSigned(r.diff) + ', ' + fmtSigned(r.diffAmt, true) + ') 사유: ' + r.reason + ' · 기록 ' + r.rid); });
@@ -1009,15 +1052,15 @@
     L.push('요청: ① 경영진 보고용 요약 5줄 ② 차이가 몰린 곳(창고·자재유형·자재타입·사유)과 그 근거 숫자 ③ 다음 실사 전에 할 개선 조치 3가지(입출고 처리·위치 관리·라벨 등) ④ 현장에 다시 확인할 항목. 한국어 존댓말로 써줘.');
     L.push('');
     L.push('[실사 개요] ' + (s.title || '') + ' · 기준 일자·시각 ' + fmtTime(s.baseAt) + ' · 허용 기준: ' + tolText(an.S));
-    L.push('[총괄] 대상 ' + a.items + '품목, 실사 ' + a.counted + '품목(진행률 ' + pctText(a.progress) + '), 일치 ' + a.matched + '(정확도 ' + pctText(a.accuracy) + '), 차이 ' + a.diffItems + '품목(허용 초과 ' + a.overItems + '), 장부금액 ' + fmtWon(a.sysAmt) +
+    L.push('[총괄] 대상 ' + fmtNum(a.items) + '품목, 실사 ' + fmtNum(a.counted) + '품목(진행률 ' + pctText(a.progress) + '), 일치 ' + fmtNum(a.matched) + '(정확도 ' + pctText(a.accuracy) + '), 차이 ' + fmtNum(a.diffItems) + '품목(허용 초과 ' + fmtNum(a.overItems) + '), 장부금액 ' + fmtWon(a.sysAmt) +
       ', 증가 ' + fmtWon(a.plusAmt) + ', 감소 ' + fmtWon(Math.abs(a.minusAmt)) + ', 순차이 ' + fmtSigned(a.netAmt, true) + (an.conflicts.length ? ', 미해결 충돌 ' + an.conflicts.length + '품목' : ''));
     function block(title, list) {
       L.push('[' + title + ']');
-      list.forEach(function (x) { L.push('- ' + (title === '실사자별' ? who(x.key) : x.key) + ': 품목 ' + x.items + ', 실사 ' + x.counted + '(' + pctText(x.progress) + '), 정확도 ' + pctText(x.accuracy) + ', 차이 ' + x.diffItems + '(허용 초과 ' + x.overItems + '), 순차이 ' + fmtSigned(x.netAmt, true) + ', 절대 차이 ' + fmtWon(x.absAmt)); });
+      list.forEach(function (x) { L.push('- ' + (title === '실사자별' ? who(x.key) : x.key) + ': 품목 ' + fmtNum(x.items) + ', 실사 ' + fmtNum(x.counted) + '(' + pctText(x.progress) + '), 정확도 ' + pctText(x.accuracy) + ', 차이 ' + fmtNum(x.diffItems) + '(허용 초과 ' + fmtNum(x.overItems) + '), 순차이 ' + fmtSigned(x.netAmt, true) + ', 절대 차이 ' + fmtWon(x.absAmt)); });
     }
     DIM_SHEETS.filter(function (d) { return an.hasDim[d[0]]; }).forEach(function (d) { block(d[1], an.dims[d[0]]); });
     L.push('[사유별]');
-    an.reasons.filter(function (x) { return x.items; }).forEach(function (x) { L.push('- ' + x.key + ': ' + x.items + '품목(' + pctText(x.share) + '), 증가 ' + fmtWon(x.plusAmt) + ', 감소 ' + fmtWon(Math.abs(x.minusAmt)) + ', 절대 차이 ' + fmtWon(x.absAmt)); });
+    an.reasons.filter(function (x) { return x.items; }).forEach(function (x) { L.push('- ' + x.key + ': ' + fmtNum(x.items) + '품목(' + pctText(x.share) + '), 증가 ' + fmtWon(x.plusAmt) + ', 감소 ' + fmtWon(Math.abs(x.minusAmt)) + ', 절대 차이 ' + fmtWon(x.absAmt)); });
     L.push('[차이 금액 상위 ' + Math.min(10, an.top.length) + '품목]');
     an.top.slice(0, 10).forEach(function (r, i) {
       L.push((i + 1) + '. ' + (opts.withItem ? (r.code || r.no) + ' ' + r.name + ' · ' : '') + r.wh + (an.hasDim.mtype ? ' · ' + r.mtype : '') + (an.hasDim.mkind ? ' · ' + r.mkind : '') + ' · 시스템 ' + fmtNum(r.sys) + ' → 실사 ' + fmtNum(r.cnt) + ' (' + fmtSigned(r.diff) + ', ' + fmtSigned(r.diffAmt, true) + ') · 사유 ' + r.reason);
@@ -1080,6 +1123,6 @@
     resultFile: resultFile, checkResultFile: checkResultFile, mergeRecords: mergeRecords, resolveCounts: resolveCounts, conflictList: conflictList,
     cleanSettings: cleanSettings, extraItems: extraItems, varianceRows: varianceRows, overall: overall, summarize: summarize, reasonStats: reasonStats, topDiffs: topDiffs, progressByHour: progressByHour, analyze: analyze,
     nextReportMeta: nextReportMeta, verText: verText, reportSheets: reportSheets, buildReportText: buildReportText, buildAiPromptInfo: buildAiPromptInfo, unmaskText: unmaskText,
-    searchItems: searchItems, emptyDb: emptyDb, restoreDb: restoreDb
+    formatCells: formatCells, isDateHead: isDateHead, searchItems: searchItems, emptyDb: emptyDb, restoreDb: restoreDb
   };
 });

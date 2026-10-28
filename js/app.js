@@ -6,7 +6,7 @@
   var L = window.STLogic, S = window.STStore, C = window.STCharts, AIP = window.AIPanel, SMP = window.STSample;
   /* 판 맞추기 — 브라우저가 옛 logic.js 와 새 app.js 를 섞어 쓰면(Pages 캐시) 버튼과 결과가 어긋날 수 있어, 섞였으면 계산하지 않고 새로고침을 안내합니다.
      판은 scripts/bump-version.mjs 로 index.html(?v=) · logic.js 와 함께 올립니다. */
-  var APP_VERSION = '2026-10-27.2';
+  var APP_VERSION = '2026-10-28.1';
   if (!L || L.VERSION !== APP_VERSION) {
     var m0 = document.getElementById('main') || document.body;
     m0.innerHTML = '<section class="card" id="versionMismatch"><h1>새 판이 나왔습니다 — 새로고침(Ctrl+F5)해 주세요</h1><p class="alert warn">이 브라우저가 옛 파일과 새 파일을 섞어 불러왔습니다(js/logic.js ' +
@@ -87,6 +87,7 @@
     sheets.forEach(function (s) {
       var ws = XLSX.utils.aoa_to_sheet(s.aoa);
       (s.formula || []).forEach(function (f) { ws[f.a] = f.v == null ? { t: 's', v: '', f: f.f } : { t: 'n', v: f.v, f: f.f }; });
+      L.formatCells(ws); // 수량·금액 천 단위 쉼표 · 날짜 yyyy-mm-dd (10-28)
       if (s.cols) ws['!cols'] = s.cols;
       XLSX.utils.book_append_sheet(wb, ws, s.name);
     });
@@ -129,7 +130,7 @@
     return [head,
       h('section', { class: 'card' }, h('h2', null, s.title),
         h('p', { class: 'note' }, '지시서 ID ' + s.id + ' · 기준 일자·시각(ERP 재고) ' + L.fmtTime(s.baseAt) + ' · 배정 단위 ' + (s.unitMode === 'zone' ? '창고·구역' : '창고') + (s.sourceFile ? ' · ' + s.sourceFile : '') + (s.rosterFile ? ' · 배정표 ' + s.rosterFile : '') + ' · 허용 기준: ' + L.tolText(db.settings)),
-        an.excluded.length ? h('p', { class: 'note' }, '이번 실사 제외: ' + an.excluded.map(function (x) { return L.whLabel(x) + ' ' + x.items + '품목' + (x.note ? '(' + x.note + ')' : ''); }).join(' · ')) : null),
+        an.excluded.length ? h('p', { class: 'note' }, '이번 실사 제외: ' + an.excluded.map(function (x) { return L.whLabel(x) + ' ' + N(x.items) + '품목' + (x.note ? '(' + x.note + ')' : ''); }).join(' · ')) : null),
       h('div', { class: 'tiles' },
         tile('진행률', pct(a.progress), N(a.counted) + ' / ' + N(a.items) + '품목'),
         tile('정확도(수량 일치)', pct(a.accuracy), '일치 ' + N(a.matched) + '품목'),
@@ -198,7 +199,7 @@
     if (w.reasons.length && w.reasons.join('/') !== L.REASONS.join('/')) db.settings.reasons = w.reasons; // 사무실 설정의 사유 목록을 따름
     db.files = w.records.length ? [{ name: fileName, records: w.records.length, dup: 0, at: L.localIso() }] : [];
     save();
-    toast('작업지시서를 넣었습니다 — ' + w.items.length + '품목. ② 현장 입력에서 담당을 골라 시작해 주세요.');
+    toast('작업지시서를 넣었습니다 — ' + N(w.items.length) + '품목. ② 현장 입력에서 담당을 골라 시작해 주세요.');
     location.hash = '#/field'; render();
   }
   function pageOrder() {
@@ -249,7 +250,7 @@
       else if (keepNames.length) db.assign = L.autoAssign(L.unitsOf(db.items, s.unitMode), keepNames);
       ui.pending = null; ui.baseErr = '';
       if (location.hash !== '#/order') history.replaceState(null, '', '#/order'); // 처음 연 주소(해시 없음)에서도 배정 화면에 머묾
-      save(); toast('작업지시를 만들었습니다 — ' + db.items.length + '품목' + (p.roster ? '(배정표 적용)' : '. 아래에서 창고 배정표를 올리거나 실사자를 배정해 주세요.')); render();
+      save(); toast('작업지시를 만들었습니다 — ' + N(db.items.length) + '품목' + (p.roster ? '(배정표 적용)' : '. 아래에서 창고 배정표를 올리거나 실사자를 배정해 주세요.')); render();
     }
     return h('section', { class: 'card' }, h('h2', null, '2. 열 확인 · 기준 일자·시각 — ' + p.fileName),
       p.sheets.length > 1 ? fld('시트', sheetSel) : null,
@@ -275,7 +276,7 @@
     db.items = ap.items; db.excludedItems = ap.excludedItems; db.assign = ap.assign;
     s.unitMode = 'wh'; s.managers = ap.managers; s.excluded = ap.excluded; s.rosterFile = fileName || ''; s.orderVer = (s.orderVer || 1) + 1;
     ui.rosterMsg = ro.warnings.concat(
-      ap.unrostered.length ? ['배정표에 없는 창고(배정 안 됨): ' + ap.unrostered.map(function (x) { return x.wh + ' ' + x.items + '품목'; }).join(', ')] : [],
+      ap.unrostered.length ? ['배정표에 없는 창고(배정 안 됨): ' + ap.unrostered.map(function (x) { return x.wh + ' ' + N(x.items) + '품목'; }).join(', ')] : [],
       ap.missing.length ? ['배정표에 있지만 ERP 파일에 품목이 없는 창고: ' + ap.missing.join(', ')] : []);
     return ap;
   }
@@ -322,7 +323,7 @@
         h('span', { class: 'note' }, '머리: 저장위치 · 저장위치명 · 창고위치 · 실사인원 · 담당팀 · 담당자 · 실사자 · 비고 — 실사인원 0 은 이번 실사에서 빼고, 실사자가 「갑, 을」이면 그 창고를 보관 자리 순서로 사람 수만큼 나눕니다.')),
       s.rosterFile ? h('p', { class: 'note' }, '적용한 배정표: ' + s.rosterFile) : null,
       (ui.rosterMsg || []).map(function (w) { return h('p', { class: 'alert info' }, w); }),
-      (s.excluded || []).length ? h('p', { class: 'alert warn' }, '이번 실사 제외: ' + s.excluded.map(function (x) { return L.whLabel(x) + ' ' + x.items + '품목 ' + W(x.sysAmt) + (x.note ? ' — ' + x.note : ''); }).join(' · ')) : null,
+      (s.excluded || []).length ? h('p', { class: 'alert warn' }, '이번 실사 제외: ' + s.excluded.map(function (x) { return L.whLabel(x) + ' ' + N(x.items) + '품목 ' + W(x.sysAmt) + (x.note ? ' — ' + x.note : ''); }).join(' · ')) : null,
       h('details', { class: 'warn-list' }, h('summary', null, '배정표 없이 나누기(이름 목록 · 구역별)'),
         h('div', { class: 'form-grid' },
           fld('배정 단위', unitSel),
@@ -374,7 +375,7 @@
       var mgr = unique(mine.map(function (it) { return L.managerOf(it, s); })).join(', ');
       area.appendChild(h('section', { class: 'print-sheet' },
         h('h1', null, '재고실사 기록서 — ' + (n || '(미배정)')),
-        h('p', null, s.title + ' · 지시서 ID ' + s.id + ' · v' + (s.orderVer || 1) + ' · 기준 일자·시각 ' + L.fmtTime(s.baseAt) + ' · ' + mine.length + '품목'),
+        h('p', null, s.title + ' · 지시서 ID ' + s.id + ' · v' + (s.orderVer || 1) + ' · 기준 일자·시각 ' + L.fmtTime(s.baseAt) + ' · ' + N(mine.length) + '품목'),
         h('p', { class: 'sign' }, '담당자 ' + (mgr || '________') + ' (인)      실사자 ' + (n || '________') + ' (인)'),
         h('table', { class: 'list' }, h('thead', null, h('tr', null, ['자재코드', '자재내역', '저장위치', 'Location', '수량', '실물수량', '차이수량', '사유', '특이사항'].map(function (x) { return h('th', null, x); }))),
           h('tbody', null, mine.map(function (it) { return h('tr', null, h('td', null, it.code || it.no), h('td', null, it.name), h('td', null, L.whLabel(it)), h('td', null, it.loc), h('td', { class: 'num' }, N(it.sys)), h('td', null, ''), h('td', null, ''), h('td', null, ''), h('td', null, '')); }))),
@@ -425,16 +426,17 @@
       return true;
     });
     var doneN = base.filter(function (it) { return res[it.no]; }).length;
+    function byFilter(it) {
+      var r = res[it.no];
+      if (ui.fieldFilter === 'todo') return !r;
+      if (ui.fieldFilter === 'done') return !!r;
+      if (ui.fieldFilter === 'diff') return r && r.current.qty !== it.sys;
+      return true;
+    }
     function currentList() {
-      // 찾는 말이 있으면 「미확인」 같은 보기와 상관없이 찾습니다(이미 센 품목을 고칠 때)
-      if (ui.q) return L.searchItems(L.sortForWalk(base), ui.q);
-      return L.sortForWalk(base).filter(function (it) {
-        var r = res[it.no];
-        if (ui.fieldFilter === 'todo') return !r;
-        if (ui.fieldFilter === 'done') return !!r;
-        if (ui.fieldFilter === 'diff') return r && r.current.qty !== it.sys;
-        return true;
-      });
+      // 10-28 수강생 요청: 찾는 말(자재코드·내역 포함)과 보기(확인함 등)를 함께 겁니다 — 「확인함 중에서 ○○」
+      var list = L.sortForWalk(base).filter(byFilter);
+      return ui.q ? L.searchItems(list, ui.q) : list;
     }
     var q = h('input', { type: 'search', value: ui.q, placeholder: '자재코드·자재명·Location', inputmode: 'search', autocomplete: 'off', 'aria-label': '찾기' });
     q.addEventListener('input', function () { ui.q = q.value; renderList(); });
@@ -447,9 +449,10 @@
     function renderList() {
       listBox.innerHTML = '';
       var items = currentList();
-      if (!items.length) { listBox.appendChild(h('p', { class: 'note' }, ui.q ? '찾는 품목이 없습니다. 목록에 없는 자재면 아래 「목록에 없는 자재 적기」를 써 주세요.' : (ui.fieldFilter === 'todo' ? '미확인 품목이 없습니다. 아래에서 결과 파일을 내보내 주세요.' : '해당 품목이 없습니다.'))); return; }
+      var other = ui.q && !items.length && ui.fieldFilter !== 'all' ? L.searchItems(L.sortForWalk(base), ui.q).length : 0;
+      if (!items.length) { listBox.appendChild(h('p', { class: 'note' }, other ? '이 보기에는 찾는 품목이 없습니다. 「전체」 보기에서는 ' + N(other) + '개가 맞습니다.' : ui.q ? '찾는 품목이 없습니다. 목록에 없는 자재면 아래 「목록에 없는 자재 적기」를 써 주세요.' : (ui.fieldFilter === 'todo' ? '미확인 품목이 없습니다. 아래에서 결과 파일을 내보내 주세요.' : '해당 품목이 없습니다.'))); return; }
       items.slice(0, 80).forEach(function (it) { listBox.appendChild(itemCard(it, res[it.no], items)); });
-      if (items.length > 80) listBox.appendChild(h('p', { class: 'note' }, items.length + '개 중 처음 80개만 보입니다. 재고번호·위치로 찾아 주세요.'));
+      if (items.length > 80) listBox.appendChild(h('p', { class: 'note' }, N(items.length) + '개 중 처음 80개만 보입니다. 재고번호·위치로 찾아 주세요.'));
     }
     renderList();
     var mine = db.records.filter(function (r) { return r.dev === me.dev; });
@@ -458,7 +461,7 @@
         h('datalist', { id: 'meList' }, names.map(function (n) { return h('option', { value: n }); })),
         h('div', { class: 'form-grid two' }, fld('작성자', meIn, me.name ? null : '처음 한 번만 — 기록마다 자동으로 붙습니다'), fld('보는 범위', scopeSel)),
         h('div', { class: 'progress-line' }, h('div', { class: 'bar' }, h('i', { style: 'width:' + (base.length ? Math.round(doneN / base.length * 100) : 0) + '%' })),
-          h('span', { class: 'note' }, '확인 ' + doneN + ' / ' + base.length + ' · 기준 ' + L.fmtTime(s.baseAt))),
+          h('span', { class: 'note' }, '확인 ' + N(doneN) + ' / ' + N(base.length) + ' · 기준 ' + L.fmtTime(s.baseAt))),
         q, filters),
       listBox,
       extraCard(),
@@ -685,7 +688,7 @@
         return { cls: r.conflict ? 'differs' : r.counted ? null : 'small', tdCls: [null, null, null, null, null, r.diff ? 'over' : null, null, null, r.over ? 'over' : null],
           cells: [r.code || r.no, r.wh + ' · ' + r.loc, r.name || r.code, N(r.sys), r.counted ? N(r.cnt) : '-', r.counted ? L.fmtSigned(r.diff) : '-', r.counted ? L.fmtSigned(r.diffAmt, true) : '-',
             r.rate == null ? (r.counted && r.diff ? '신규' : '-') : L.pctText(r.rate, 1), r.status + (r.conflict ? ' · 충돌' : ''), r.reason, r.note,
-            r.counted ? r.by + ' ' + L.fmtTime(r.at).slice(5) : '', r.counted ? (r.recCount > 1 ? r.recCount + '건' : '1건') + (r.photo ? ' · 사진' : '') : ''] };
+            r.counted ? r.by + ' ' + L.fmtTime(r.at) : '', r.counted ? (r.recCount > 1 ? r.recCount + '건' : '1건') + (r.photo ? ' · 사진' : '') : ''] };
       }), { num: [0, 0, 0, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0] }),
       h('p', { class: 'note' }, rows.length + '품목' + (rows.length > 300 ? ' 중 처음 300개' : '') + ' · 차이 금액 큰 순 · 모두 보려면 ⑥ 보고서의 엑셀 결과서(「전체 대사표」)')];
   }

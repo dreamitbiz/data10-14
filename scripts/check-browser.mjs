@@ -92,6 +92,11 @@ try {
   const dc = XLSX.utils.encode_col(head.indexOf('차이수량'));
   ok(/^IF\(/.test((ob.wb.Sheets['재고실사기록서'][dc + '2'] || {}).f || ''), '차이수량 칸은 엑셀 수식');
   ok(ob.sheets[0].aoa.some(r => r[0] === '이번 실사 제외 창고'), '지시정보에 제외 창고');
+  // 10-28 ①: 수량·금액 칸은 숫자 그대로 + 천 단위 쉼표 서식
+  const nf = XLSX.read(fs.readFileSync(orderFile), { type: 'buffer', cellNF: true }).Sheets['재고실사기록서'];
+  const amtCell = nf[XLSX.utils.encode_col(head.indexOf('금액')) + '2'] || {};
+  ok(amtCell.t === 'n' && amtCell.z === '#,##0' && (amtCell.v < 1000 || /,/.test(amtCell.w)), '기록서 금액 칸 = 숫자 · #,##0 — ' + amtCell.v + ' → ' + amtCell.w);
+  ok((nf[dc + '2'] || {}).z === '#,##0', '차이수량 수식 칸도 #,##0');
 
   // ② 한 파일에 ERP + 배정표 시트
   console.log('② 한 파일에 ERP 시트 + 배정표 시트');
@@ -131,6 +136,14 @@ try {
   d = await db(phone);
   ok(d.records.length === 1 && d.records[0].reason === '입출고 누락' && d.records[0].by === '실사자E', '사유 고르면 저장(작성자 · 시각 자동)');
   ok(await phone.locator('.item.open').count() === 1, '다음 미확인 품목이 열림');
+  // 10-28 ④: 찾는 말과 보기(확인함)를 함께
+  const doneIt = d.items.find(x => x.no === d.records[0].no), todoIt = d.items.find(x => x.no !== d.records[0].no && d.assign && x.wh === doneIt.wh);
+  await phone.locator('.seg[aria-label="보기"] label', { hasText: '확인함' }).click(); await phone.waitForTimeout(300);
+  await phone.locator('input[type=search]').fill(doneIt.code); await phone.waitForTimeout(300);
+  ok(await phone.locator('.item').count() === 1, '확인함 + 「' + doneIt.code + '」 → 1품목 — ' + await phone.locator('.item').count());
+  await phone.locator('input[type=search]').fill(todoIt.code); await phone.waitForTimeout(300);
+  ok(await phone.locator('.item').count() === 0 && /「전체」 보기에서는/.test(await phone.locator('.item-list').innerText()), '확인함 + 미확인 품목 코드 → 0품목 · 「전체」 안내');
+  await phone.locator('input[type=search]').fill(''); await phone.waitForTimeout(200);
   const phoneXlsx = await dl(phone, () => phone.locator('button', { hasText: '결과 엑셀 받기' }).click());
   const pb = book(phoneXlsx);
   ok(pb.wb.SheetNames.join(',') === '지시정보,재고실사기록서' && pb.sheets[1].aoa.length === 41, '결과 엑셀 = 기록서 양식, 내 줄 40개');
@@ -194,6 +207,36 @@ try {
   const dr = d1.flatMap(s => s.tables.filter(t => t.kind === 'diff').flatMap(t => t.rows.slice(1).filter(r => r[0] !== '합계')));
   ok(dr.length > 20 && dr.every(r => Number(r[5].replace(/,/g, '')) === Number(r[4].replace(/,/g, '')) - Number(r[3].replace(/,/g, ''))), '2장 차이수량 = 실물 − 전산 (' + dr.length + '품목)');
   ok(/만든 PPT: 슬라이드/.test(await pptCard.innerText()), '만든 결과 안내');
+
+  // ⑦ 10-28 ③: 같은 자재 · 같은 Location · 다른 저장 위치(가짜 값) — ERP 줄마다 한 줄
+  console.log('⑦ 같은 자재가 여러 줄인 ERP(저장 위치 내역 · Location) — 올린 그대로');
+  const RAW = [
+    ['자재', '자재내역', '저장 위치', '저장 위치 내역', '단가', '금액', '내역', 'Location', '기말재고', '최종 입고일'],
+    ['Z900-1', '가상 판재', 'R1', '가상원재료창고', 10, 1750, '원자재', 'L-1-01', 175, 45930],
+    ['Z900-1', '가상 판재', 'R2', '가상라인창고', 10, 200, '원자재', 'L-1-01', 20, 45931],
+    ['Z900-1', '가상 판재', 'R1', '가상원재료창고', 10, 3000, '원자재', 'L-2-05', 300, null],
+    ['Z900-1', '가상 판재', 'R1', '가상원재료창고', 10, 710, '원자재', 'L-3-02', 71, null],
+    ['Z777-2', '가상 봉재', 'R2', '가상라인창고', 1000, 12000000, '원자재', 'L-1-01', 12000, null]
+  ];
+  const rawFile = path.join(tmp, 'raw.xlsx'), rwb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(rwb, XLSX.utils.aoa_to_sheet(RAW), 'RAW');
+  fs.writeFileSync(rawFile, XLSX.write(rwb, { bookType: 'xlsx', type: 'buffer' }));
+  const p7 = await open(1280);
+  await p7.locator('input[type=file]').first().setInputFiles(rawFile); await p7.waitForTimeout(500);
+  await p7.locator('input[type=datetime-local]').fill('2026-10-28T09:00');
+  await click(p7, 'button', '작업지시 만들기');
+  d = await db(p7);
+  ok(d.items.length === 5 && d.items.map(x => x.sys).join(',') === '175,20,300,71,12000', 'ERP 5줄 → 5품목, 수량 그대로 — ' + d.items.map(x => x.no + '=' + x.sys).join(' '));
+  const rbFile = await dl(p7, () => p7.locator('button', { hasText: '기록서 엑셀 (SharePoint 취합용)' }).click()), rb = book(rbFile);
+  const rm = rb.sheets.find(x => x.name === '재고실사기록서').aoa, ki = rm[0].indexOf('기말재고');
+  ok(rm.length === 6 && rm.slice(1).map(r => r[ki]).sort((a, b) => a - b).join(',') === '20,71,175,300,12000', '기록서 5줄 · 기말재고 줄마다 그대로');
+  const rnf = XLSX.read(fs.readFileSync(rbFile), { type: 'buffer', cellNF: true }).Sheets['재고실사기록서'];
+  const dateCol = XLSX.utils.encode_col(rm[0].indexOf('최종 입고일'));
+  const dcell = Object.keys(rnf).filter(a => a.startsWith(dateCol) && a !== dateCol + '1').map(a => rnf[a]).find(c => c && c.v != null) || {};
+  ok(dcell.z === 'yyyy-mm-dd' && /^\d{4}-\d\d-\d\d$/.test(dcell.w || ''), '최종 입고일 = 날짜 칸 yyyy-mm-dd — ' + dcell.w);
+  const tt = await p7.locator('table.items').innerText();
+  ok(/12,000,200원/.test(tt), '화면 배정 표 금액에 천 단위 쉼표(R2 12,000,200원)');
+  await p7.context().close();
 
   // ⑥ 폭별 가로 넘침
   console.log('⑥ 화면 × 폭 가로 넘침');

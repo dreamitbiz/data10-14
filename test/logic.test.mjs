@@ -111,15 +111,101 @@ test('단가가 없으면 금액 ÷ 수량, 금액이 없으면 수량 × 단가
   assert.equal(by['S-003'].sys, 0);
   assert.equal(by['S-003'].amt, 0);
 });
-test('재고번호 열이 없으면 「자재코드@창고/위치」를 열쇠로, 같은 열쇠는 수량·금액을 합침', () => {
+test('재고번호 열이 없으면 「자재코드@창고/위치」를 열쇠로 — 같은 열쇠의 줄은 합치지 않고 「#2」를 붙여 따로', () => {
   const aoa = [['자재코드', '창고', '저장위치', '재고수량', '단가'], ['M1', 'W1', 'A', 10, 100], ['M1', 'W1', 'A', 5, 100], ['M1', 'W1', 'B', 1, 100]];
   const p = L.parseErp(aoa);
   assert.ok(p.generatedKey);
-  assert.equal(p.items.length, 2);
-  assert.equal(p.items[0].no, 'M1@W1/A');
-  assert.equal(p.items[0].sys, 15);
-  assert.equal(p.items[0].amt, 1500);
-  assert.equal(p.merged, 1);
+  assert.equal(p.items.length, 3);
+  assert.deepEqual(p.items.map(x => x.no), ['M1@W1/A', 'M1@W1/A#2', 'M1@W1/B']);
+  assert.deepEqual(p.items.map(x => x.sys), [10, 5, 1]);
+  assert.equal(p.dupKeys, 1);
+  assert.ok(p.warnings.some(w => /합치지 않고/.test(w)), p.warnings.join(' / '));
+});
+
+/* 10-28 수강생 데이터 신뢰도 지적(③)의 모양 — 값은 모두 가짜.
+   같은 자재 · 같은 Location 인데 저장 위치(창고)가 다른 두 줄(R1 175 / R2 20), 같은 자재가 같은 창고의 다른 Location 에 더,
+   완전히 같은 열쇠(자재 · 창고 · Location)도 한 줄 더. 「저장 위치 내역」 머리가 있고 「Location」 은 뒤쪽에 있음.
+   예전: 「저장 위치 내역」이 보관 자리로 읽혀 열쇠가 「자재@창고/창고이름」 → 같은 창고의 줄이 모두 한 줄로 합쳐져 기말재고가 그 합으로 찍힘 */
+const RAW = [
+  ['자재', '자재내역', '저장 위치', '저장 위치 내역', '단가', '금액', '내역', 'Location', '기말재고', '최종 입고일', '자재 유형', '자재내역명'],
+  ['Z900-1', '가상 판재', 'R1', '가상원재료창고', 10, 1750, '원자재', 'L-1-01', 175, 45930, 'ROH', '3. 원자재'],
+  ['Z900-1', '가상 판재', 'R2', '가상라인창고', 10, 200, '원자재', 'L-1-01', 20, 45931, 'ROH', '3. 원자재'],
+  ['Z900-1', '가상 판재', 'R1', '가상원재료창고', 10, 3000, '원자재', 'L-2-05', 300, null, 'ROH', '3. 원자재'],
+  ['Z900-1', '가상 판재', 'R1', '가상원재료창고', 10, 710, '원자재', 'L-3-02', 71, null, 'ROH', '3. 원자재'],
+  ['Z900-1', '가상 판재', 'R1', '가상원재료창고', 10, 40, '원자재', 'L-1-01', 4, null, 'ROH', '3. 원자재'],
+  ['Z777-2', '가상 봉재', 'R2', '가상라인창고', 1000, 12000000, '원자재', 'L-1-01', 12000, null, 'ROH', '3. 원자재'],
+  ['Z900-1', '가상 판재', 'R3', '가상외주창고', 10, 90, '원자재', 'L-1-01', 9, null, 'ROH', '3. 원자재']
+];
+const rawSum = wh => RAW.slice(1).filter(r => r[2] === wh).reduce((s, r) => s + r[8], 0);
+test('ERP 줄마다 한 줄 — 같은 자재 · 같은 Location · 다른 저장 위치는 따로, 기말재고는 그 줄 값, 창고별 합계 = ERP 합계 (10-28 ③)', () => {
+  const d = L.detectColumns(RAW);
+  assert.equal(d.map.loc, 7, '보관 자리 = 「Location」 열(「저장 위치 내역」이 아님)');
+  assert.equal(d.map.whName, 3, '「저장 위치 내역」 = 창고명');
+  assert.equal(d.map.wh, 2); assert.equal(d.map.sys, 8);
+  const p = L.parseErp(RAW);
+  assert.equal(p.items.length, RAW.length - 1, 'ERP 7줄 → 7품목');
+  assert.equal(new Set(p.items.map(x => x.no)).size, p.items.length, '재고번호가 줄마다 하나');
+  p.items.forEach((it, i) => { assert.equal(it.sys, RAW[i + 1][8], it.no); assert.equal(it.wh, RAW[i + 1][2]); assert.equal(it.loc, RAW[i + 1][7]); });
+  const r1 = p.items.find(x => x.wh === 'R1' && x.loc === 'L-1-01'), r2 = p.items.find(x => x.wh === 'R2' && x.code === 'Z900-1');
+  assert.equal(r1.no, 'Z900-1@R1/L-1-01'); assert.equal(r1.sys, 175);
+  assert.equal(r2.no, 'Z900-1@R2/L-1-01'); assert.equal(r2.sys, 20);
+  assert.equal(p.items[4].no, 'Z900-1@R1/L-1-01#2'); assert.equal(p.items[4].sys, 4);
+  ['R1', 'R2', 'R3'].forEach(wh => assert.equal(p.items.filter(x => x.wh === wh).reduce((s, x) => s + x.sys, 0), rawSum(wh), wh + ' 합계'));
+  assert.equal(r1.ext['최종 입고일'], L.toDateTime(45930).slice(0, 10), '날짜 열은 yyyy-mm-dd');
+  assert.match(r1.ext['최종 입고일'], /^\d{4}-\d\d-\d\d$/);
+  // 내려받는 기록서도 올린 그대로 — 줄 수 · 줄마다 기말재고
+  const s = L.makeSession({ id: 'ST-RAW', baseAt: '2026-10-28T09:00', cols: p.cols, now: '2026-10-28T09:01:00' });
+  const sh = L.orderSheets(s, p.items, { R1: '실사갑', R2: '실사을', R3: '실사병' }, {});
+  const main = sh.find(x => x.name === L.MAIN_SHEET).aoa;
+  assert.equal(main.length - 1, RAW.length - 1, '기록서 줄 수 = ERP 줄 수');
+  const ci = main[0].indexOf('기말재고'), ni = main[0].indexOf('재고번호');
+  assert.equal(main.find(r => r[ni] === 'Z900-1@R1/L-1-01')[ci], 175);
+  assert.equal(main.find(r => r[ni] === 'Z900-1@R2/L-1-01')[ci], 20);
+  assert.equal(main.slice(1).reduce((t, r) => t + r[ci], 0), RAW.slice(1).reduce((t, r) => t + r[8], 0));
+});
+test('같은 열쇠가 둘인 기록서를 채워 다시 넣어도(합치기 · 두 번 넣기) 줄마다 제 값 (10-28 ③)', () => {
+  const p = L.parseErp(RAW);
+  const s = L.makeSession({ id: 'ST-RAW', baseAt: '2026-10-28T09:00', cols: p.cols, now: '2026-10-28T09:01:00' });
+  const assign = { R1: '실사갑', R2: '실사을', R3: '실사병' };
+  const sh = L.orderSheets(s, p.items, assign, {});
+  const main = sh.find(x => x.name === L.MAIN_SHEET).aoa, ni = main[0].indexOf('재고번호'), ci = main[0].indexOf('실물수량');
+  const set = (aoa, no, v) => { const r = aoa.find(x => x[ni] === no); assert.ok(r, no); r[ci] = v; };
+  set(main, 'Z900-1@R1/L-1-01', 170); set(main, 'Z900-1@R1/L-1-01#2', 4); set(main, 'Z900-1@R2/L-1-01', 20);
+  set(sh.find(x => x.name === '실사병').aoa, 'Z900-1@R3/L-1-01', 8);
+  const book = toBook(sh);
+  const w = L.parseOrderWorkbook(book, { fileName: 'sp.xlsx', now: '2026-10-28T12:00:00' });
+  assert.equal(w.error, undefined);
+  assert.equal(w.items.length, RAW.length - 1, '다시 읽어도 7품목');
+  assert.deepEqual(w.items.map(x => x.no).sort(), p.items.map(x => x.no).sort());
+  w.items.forEach(it => assert.equal(it.sys, p.items.find(x => x.no === it.no).sys, it.no));
+  const q = Object.fromEntries(w.records.map(r => [r.no, r.qty]));
+  assert.deepEqual(q, { 'Z900-1@R1/L-1-01': 170, 'Z900-1@R1/L-1-01#2': 4, 'Z900-1@R2/L-1-01': 20, 'Z900-1@R3/L-1-01': 8 });
+  // 같은 파일을 두 번 합쳐도 한 번만
+  const again = L.mergeRecords(w.records, L.parseOrderWorkbook(book, { fileName: 'sp.xlsx', now: '2026-10-28T13:00:00' }).records);
+  assert.equal(again.added, 0); assert.equal(again.list.length, 4);
+  const db = L.restoreDb({ session: s, items: p.items, assign, records: again.list });
+  const vr = L.varianceRows(db);
+  assert.equal(vr.length, RAW.length - 1);
+  const v = Object.fromEntries(vr.map(r => [r.no, r]));
+  assert.equal(v['Z900-1@R1/L-1-01'].diff, -5); assert.equal(v['Z900-1@R1/L-1-01#2'].diff, 0); assert.equal(v['Z900-1@R2/L-1-01'].diff, 0); assert.equal(v['Z900-1@R3/L-1-01'].diff, -1);
+  const an = L.analyze(db);
+  ['R1', 'R2', 'R3'].forEach(wh => { const x = an.dims.wh.find(d => d.key.split(' ')[0] === wh); assert.ok(x, wh); assert.equal(x.items, RAW.slice(1).filter(r => r[2] === wh).length, wh + ' 품목 수'); });
+});
+test('엑셀 서식 — 수량·금액 숫자 칸은 숫자 그대로 #,##0, 날짜는 yyyy-mm-dd 날짜 칸 (10-28 ①②)', () => {
+  const ws = XLSX.utils.aoa_to_sheet([['기말재고', '단가', '최종 입고일', '메모'], [12000, 1234.5, '2025-09-30', '2025-09-30 메모']]);
+  ws.E2 = { t: 's', v: '', f: 'IF(A2="","",A2-A2)' };
+  L.formatCells(ws);
+  assert.equal(ws.A2.t, 'n'); assert.equal(ws.A2.v, 12000); assert.equal(ws.A2.z, '#,##0');
+  assert.equal(ws.B2.z, '#,##0.###');
+  assert.equal(ws.C2.t, 'n'); assert.equal(ws.C2.z, 'yyyy-mm-dd'); assert.equal(L.toDateTime(ws.C2.v).slice(0, 10), '2025-09-30');
+  assert.equal(ws.D2.t, 's'); assert.equal(ws.A1.t, 's');
+  assert.equal(ws.E2.z, '#,##0');
+  const back = XLSX.read(XLSX.write({ SheetNames: ['a'], Sheets: { a: ws } }, { type: 'buffer', bookType: 'xlsx' }), { type: 'buffer', cellNF: true });
+  const b = back.Sheets.a;
+  assert.equal(b.A2.v, 12000); assert.equal(b.A2.z, '#,##0'); assert.equal(b.A2.w, '12,000');
+  assert.equal(b.C2.z, 'yyyy-mm-dd'); assert.equal(b.C2.w, '2025-09-30');
+  assert.equal(L.fmtNum(12000), '12,000');
+  assert.ok(L.isDateHead('최종 입고일') && L.isDateHead('생산일자') && !L.isDateHead('단위') && !L.isDateHead('자재'));
 });
 
 test('수강생 ERP 견본 모양 — 안내 줄 아래 머리행, 저장위치 = 창고 코드, 저장위치명 = 창고명, 창고위치 = 사내/사외, Location = 보관 자리, 수량 = 시스템 수량', () => {
