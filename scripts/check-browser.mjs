@@ -238,6 +238,46 @@ try {
   ok(/12,000,200원/.test(tt), '화면 배정 표 금액에 천 단위 쉼표(R2 12,000,200원)');
   await p7.context().close();
 
+  // ⑧ 11-08 수강생 요청 — 분석(BI) 그래프 행 고르기 · 차이대사 사진 보기 · 실사자별 By 기준 · 빈 기기 현장 안내
+  console.log('⑧ 11-08 — BI 행 고르기 · 사진 보기 · 실사자별 By · 빈 기기 안내');
+  await office.evaluate(() => {
+    const d = JSON.parse(localStorage.getItem('data10-14.db'));
+    const px = document.createElement('canvas'); px.width = 40; px.height = 30; px.getContext('2d').fillRect(0, 0, 40, 30);
+    const counted = new Set(d.records.map(r => r.no));
+    const it = d.items.find(i => i.sys > 0 && !counted.has(i.no));
+    d.records.push({ rid: 'chk-photo', no: it.no, qty: it.sys + 1, reason: '입출고 누락', note: '', by: '대리실사', at: '2026-10-01T09:00', dev: 'chk', src: '점검', photo: px.toDataURL('image/jpeg'), sessionId: d.session.id });
+    localStorage.setItem('data10-14.db', JSON.stringify(d));
+  });
+  await office.reload(); await office.waitForTimeout(400);
+  await go(office, '#/bi');
+  const nWh = await office.locator('table.bi tbody tr').count() - 1;
+  const checked = await office.locator('table.bi tbody input[type=checkbox]:checked').count();
+  ok(checked === Math.min(8, nWh), 'BI 창고별 — 처음 그래프 행 = 절대 차이 상위 ' + checked + '/' + nWh);
+  const names = await office.locator('figure.fig').first().evaluate(f => [...f.querySelectorAll('svg text.tick')].filter(t => t.querySelector('tspan')).map(t => [...t.querySelectorAll('tspan')].map(x => x.textContent).join('')));
+  ok(names.length === checked && names.every(t => !/^[A-Z]\d{2,}/.test(t)), 'BI 그래프 이름에 저장위치 코드 없음 — ' + names.join(' / '));
+  const bars0 = await office.locator('figure.fig').first().locator('path.bar').count();
+  await office.locator('table.bi tbody input[type=checkbox]').first().click(); await office.waitForTimeout(300);
+  const bars1 = await office.locator('figure.fig').first().locator('path.bar').count();
+  ok(bars1 < bars0, '체크를 풀면 그래프 막대가 줄어듦 ' + bars0 + ' → ' + bars1);
+  await click(office, 'button', '모두 해제');
+  ok(await office.locator('figure.fig').first().locator('path.bar').count() === 0, '모두 해제 → 막대 0');
+  await go(office, '#/merge');
+  const mt = await office.locator('.card', { hasText: '실사자별 진행' }).locator('table').innerText();
+  ok(/대리실사\t-\t1\t-/.test(mt), '실사자별 — 배정 없는 「대리실사」가 직접 센 품목 1로 보임');
+  await go(office, '#/variance');
+  await office.locator('select[aria-label="보기"]').selectOption('all');
+  await office.locator('input[aria-label="찾기"]').fill(''); await office.waitForTimeout(200);
+  const phb = office.locator('button.photo-btn').first();
+  ok(await phb.count() === 1, '차이대사에 「사진 보기」 단추');
+  await phb.click(); await office.waitForTimeout(300);
+  const dimg = await office.evaluate(() => { const d = document.querySelector('dialog.photo-dialog'); const i = d && d.querySelector('img.photo-full'); return d && d.open && i && i.naturalWidth; });
+  ok(dimg > 0, '사진 보기 → 큰 사진 창(' + dimg + 'px)');
+  await click(office, 'dialog button', '닫기');
+  ok(!(await office.$('dialog.photo-dialog')), '닫기 → 창 사라짐');
+  const fresh = await open(360); await go(fresh, '#/field');
+  ok(await fresh.locator('label', { hasText: '받은 기록서 엑셀 넣기' }).count() === 1 && await fresh.locator('summary', { hasText: '여러 사람이' }).count() === 1, '빈 기기 ② 현장 입력 — 「받은 기록서 엑셀 넣기」 · 여러 사람 순서');
+  await fresh.context().close();
+
   // ⑥ 폭별 가로 넘침
   console.log('⑥ 화면 × 폭 가로 넘침');
   const pages = ['home', 'order', 'field', 'merge', 'variance', 'bi', 'report', 'settings'];
