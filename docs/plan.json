@@ -530,6 +530,10 @@
    "brand": "#005EB8",
    "brandDark": "#004a91",
    "accent": "#a9d0f5"
+  },
+  "company": {
+   "name": "두산",
+   "en": "DOOSAN"
   }
  }
 }
