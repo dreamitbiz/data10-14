@@ -37,6 +37,17 @@ window.AUTH_CONFIG = {
       "현장 입력",
       "취합 · 충돌",
       "차이대사 · 분석"
-    ]
+    ],
+    "landing": {
+      "image": "images/landing.jpg",
+      "imageMode": "cover",
+      "colors": {
+        "navy": "#005EB8",
+        "navy2": "#003b75",
+        "brand": "#005EB8",
+        "brandDark": "#004a91",
+        "accent": "#a9d0f5"
+      }
+    }
   }
 };
