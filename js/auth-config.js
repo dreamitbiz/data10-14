@@ -204,7 +204,8 @@ window.AUTH_CONFIG = {
         "en": "DOOSAN",
         "logo": "images/logo.svg",
         "logoH": 24
-      }
+      },
+      "heroMode": "design"
     }
   }
 };
